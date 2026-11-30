@@ -24,7 +24,6 @@
 .summary{display:none;margin:0 0 20px;padding:14px 18px;border-radius:var(--r-md);background:var(--bad-soft)}
 .summary.show{display:block}
 .summary ul{margin:6px 0 0 18px;padding:0}
-.summary.validation-summary-valid{display:none}
 .hint{min-height:18px;margin:-6px 4px 0;text-align:left}
 .hint.ok{color:var(--ok)} .hint.bad{color:var(--bad)}
 .label-row{display:flex;align-items:center;justify-content:space-between;gap:12px}

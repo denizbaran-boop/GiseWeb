@@ -109,5 +109,6 @@
 
   reindex(); preview();
   // Server-side validation errors from a failed post: show the summary box.
-  const summary = $("#cErr"); if (summary && summary.querySelector("li")) { summary.classList.add("show"); summary.scrollIntoView({ block: "center" }); }
+  const summary = $("#cErr.validation-summary-errors");
+  if (summary) { summary.classList.add("show"); summary.scrollIntoView({ block: "center" }); }
 })();

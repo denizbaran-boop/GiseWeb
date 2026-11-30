@@ -10,8 +10,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Gise.Web.Controllers;
 
 public record TicketRow(Ticket Ticket, Order Order, Event Event, TicketTier Tier);
-public class EventTicketStats { public int EventId { get; set; } public int Issued { get; set; } public int CheckedIn { get; set; } }
-public record OrganizerEventRow(Event Event, int Sold, int Capacity, int Revenue, int CheckedIn, int Issued);
+public record OrganizerEventRow(Event Event, int Capacity, EventTicketSales? Sales, bool CanDelete)
+{
+    public int Sold => Sales?.Issued ?? 0;
+    public int CheckedIn => Sales?.CheckedIn ?? 0;
+    public long Revenue => Sales?.Revenue ?? 0;
+}
 
 public class ProfileVm
 {
@@ -24,7 +28,7 @@ public class ProfileVm
     public int AttendedCount { get; init; }
 }
 
-public class ProfileController(GiseDbContext db, IClock clock) : Controller
+public class ProfileController(GiseDbContext db, IClock clock, EventManagementService events) : Controller
 {
     [Authorize, HttpGet("/profil")]
     public async Task<IActionResult> Index(string? sekme, CancellationToken ct)
@@ -45,22 +49,14 @@ public class ProfileController(GiseDbContext db, IClock clock) : Controller
         if (me.Role == UserRole.Organizer)
         {
             var evs = await db.Events.AsNoTracking().Include(e => e.Tiers).Where(e => e.OrganizerId == me.Id).OrderBy(e => e.StartsAt).ToListAsync(ct);
-            // Per-event ticket report with a JOIN + GROUP BY in SQL.
-            var tickets = await db.Database.SqlQuery<EventTicketStats>($"""
-                SELECT o.EventId AS EventId,
-                       COUNT(t.Id) AS Issued,
-                       SUM(CASE WHEN t.Status = {(int)TicketStatus.Redeemed} THEN 1 ELSE 0 END) AS CheckedIn
-                FROM Tickets t
-                JOIN Orders o ON o.Id = t.OrderId
-                JOIN Events e ON e.Id = o.EventId
-                WHERE e.OrganizerId = {me.Id} AND t.Status <> {(int)TicketStatus.Cancelled}
-                GROUP BY o.EventId
-                """).ToListAsync(ct);
-            myEvents = evs.Select(e =>
-            {
-                var t = tickets.FirstOrDefault(x => x.EventId == e.Id);
-                return new OrganizerEventRow(e, e.Tiers.Sum(x => x.Sold), e.Tiers.Sum(x => x.Capacity), e.Tiers.Sum(x => x.Sold * x.Price), t?.CheckedIn ?? 0, t?.Issued ?? 0);
-            }).ToList();
+            var sales = (await events.TicketSalesAsync(me.Id, null, ct)).ToDictionary(s => s.EventId);
+            var eventIdsWithOrders = await db.Orders
+                .Where(o => o.Event!.OrganizerId == me.Id && (o.Status == OrderStatus.Confirmed || o.Status == OrderStatus.Pending))
+                .Select(o => o.EventId).Distinct().ToListAsync(ct);
+            var protectedEvents = eventIdsWithOrders.ToHashSet();
+            myEvents = evs.Select(e => new OrganizerEventRow(
+                e, e.Tiers.Sum(t => t.Capacity), sales.GetValueOrDefault(e.Id),
+                e.Tiers.All(t => t.Sold == 0) && !protectedEvents.Contains(e.Id))).ToList();
         }
 
         var tab = sekme switch

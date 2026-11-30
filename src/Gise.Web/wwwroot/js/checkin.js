@@ -46,7 +46,7 @@
   }
 
   form.addEventListener("submit", e => { e.preventDefault(); check(); });
-  sel.addEventListener("change", () => { history.replaceState(null, "", "/giris-kontrol?etkinlik=" + sel.value); result.hidden = true; stats(); });
+  sel.addEventListener("change", () => { location.href = "/giris-kontrol?etkinlik=" + sel.value; });
   document.addEventListener("click", e => {
     const a = e.target.closest("[data-act]"); if (!a) return;
     if (a.dataset.act === "fillCode") { code.value = a.dataset.v; check(a.dataset.v); }

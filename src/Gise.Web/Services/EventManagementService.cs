@@ -5,12 +5,29 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gise.Web.Services;
 
+public record EventTicketSales(int EventId, int Issued, int CheckedIn, long Revenue);
+
 /// <summary>
 /// Create / update / delete of events (the principal entity) for organizers and admins.
 /// Seat counts are guarded with SQL so an edit can never push capacity below tickets already sold.
 /// </summary>
 public class EventManagementService(GiseDbContext db, IClock clock, AuditService audit, IWebHostEnvironment env)
 {
+    public Task<List<EventTicketSales>> TicketSalesAsync(int? organizerId, int? eventId, CancellationToken ct) =>
+        (from ticket in db.Tickets
+         join item in db.OrderItems
+             on new { ticket.OrderId, ticket.TierId } equals new { item.OrderId, item.TierId }
+         let order = ticket.Order!
+         where order.Status == OrderStatus.Confirmed && ticket.Status != TicketStatus.Cancelled &&
+               (organizerId == null || order.Event!.OrganizerId == organizerId) &&
+               (eventId == null || order.EventId == eventId)
+         group new { ticket, item } by order.EventId into sales
+         select new EventTicketSales(
+             sales.Key,
+             sales.Count(),
+             sales.Count(line => line.ticket.Status == TicketStatus.Redeemed),
+             sales.Sum(line => (long)line.item.UnitPrice))).ToListAsync(ct);
+
     public async Task<Event> CreateAsync(int organizerId, EventFormVm vm, string cover, CancellationToken ct = default)
     {
         var me = await db.Users.FindAsync([organizerId], ct) ?? throw new DomainException("Oturum bulunamadı.", 401);

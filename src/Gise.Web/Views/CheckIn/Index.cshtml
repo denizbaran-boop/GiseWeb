@@ -14,7 +14,7 @@
     <div class="page-head"><div><p class="eyebrow">Organizatör</p><h1 class="large-title">Giriş Kontrolü</h1></div></div>
     @if (Model.Count == 0)
     {
-        <div class="empty">@Ui.Icon("scan")<p class="headline">Kontrol edilecek etkinlik yok</p><p class="subhead">Yayındaki yaklaşan etkinliklerin burada listelenir.</p><a class="btn btn-primary" href="/etkinlik/yeni">Etkinlik Oluştur</a></div>
+        <div class="empty">@Ui.Icon("scan")<p class="headline">Kontrol edilecek etkinlik yok</p><p class="subhead">Yayındaki etkinlikler ve geçerli bileti olan yayından kaldırılmış etkinlikler burada listelenir.</p><a class="btn btn-primary" href="/etkinlik/yeni">Etkinlik Oluştur</a></div>
     }
     else
     {
@@ -25,7 +25,7 @@
                     <select class="input" id="eventId" name="eventId">
                         @foreach (var e in Model)
                         {
-                            <option value="@e.Id" selected="@(e.Id == selected)">@e.Title · @Ui.DayMonth(e.StartsAt)</option>
+                            <option value="@e.Id" selected="@(e.Id == selected)">@e.Title · @Ui.DayMonth(e.StartsAt)@(e.Status == EventStatus.Unpublished ? " · Yayında değil" : "")</option>
                         }
                     </select>
                 </div>

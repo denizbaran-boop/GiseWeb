@@ -13,8 +13,8 @@ public static class Ui
     private static readonly string[] DayL = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
     private static readonly NumberFormatInfo TrNum = new() { NumberGroupSeparator = ".", NumberDecimalSeparator = "," };
 
-    public static string Num(int n) => n.ToString("#,0", TrNum);
-    public static string Tl(int n) => "₺" + Num(n);
+    public static string Num(long n) => n.ToString("#,0", TrNum);
+    public static string Tl(long n) => "₺" + Num(n);
     public static string ShortDate(DateTime d) => $"{Day[(int)d.DayOfWeek]}, {d.Day} {Mon[d.Month - 1]} · {d:HH:mm}";
     public static string LongDate(DateTime d) => $"{DayL[(int)d.DayOfWeek]}, {d.Day} {MonL[d.Month - 1]} {d.Year}";
     public static string DayMonth(DateTime d) => $"{d.Day} {Mon[d.Month - 1]}";

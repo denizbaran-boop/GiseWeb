@@ -43,9 +43,7 @@
         confirm: "Sil",
         onConfirm: async () => {
           await api(`/api/organizer/events/${a.dataset.id}`, { method: "DELETE" });
-          const row = a.closest("[data-event]");
-          row.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220 }).onfinish = () => row.remove();
-          toast("Etkinlik silindi.");
+          location.reload();
         }
       });
     }
@@ -54,10 +52,7 @@
       busy(a, true, "Kaydediliyor…");
       try {
         await api(`/api/organizer/events/${a.dataset.id}/status`, { method: "POST", body: { status: a.dataset.v } });
-        const row = a.closest("[data-event]");
-        row.querySelector("[data-status-pill]").innerHTML = '<span class="pill ok"><span class="dot"></span>Yayında</span>';
-        a.outerHTML = `<a class="btn btn-gray btn-sm" href="/giris-kontrol?etkinlik=${a.dataset.id}">Giriş Kontrolü</a>`;
-        toast("Yayınlandı. Etkinliğin Keşfet'te görünüyor.");
+        location.reload();
       } catch (err) { busy(a, false); toast(err.message, null, "bad"); }
     }
   });

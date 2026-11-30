@@ -26,13 +26,13 @@
     @if (Model.IsOwner)
     {
         <div class="owner-bar">
-            <span class="footnote">@Ui.Icon("chart", "i-sm") @Ui.Num(e.Tiers.Sum(t => t.Sold)) / @Ui.Num(EventQueryService.Capacity(e)) bilet satıldı · @Ui.Tl(e.Tiers.Sum(t => t.Sold * t.Price)) ciro</span>
+            <span class="footnote">@Ui.Icon("chart", "i-sm") @Ui.Num(Model.Sales?.Issued ?? 0) / @Ui.Num(EventQueryService.Capacity(e)) bilet satıldı · @Ui.Tl(Model.Sales?.Revenue ?? 0) ciro</span>
             <div class="row-actions">
                 @if (Model.Editable)
                 {
                     <a class="btn btn-gray btn-sm" href="/etkinlik/@e.Id/duzenle">Düzenle</a>
                 }
-                @if (e.Status == EventStatus.Published && Model.Editable)
+                @if (Model.Editable && (e.Status == EventStatus.Published || Model.Sales?.Issued > 0))
                 {
                     <a class="btn btn-tinted btn-sm" href="/giris-kontrol?etkinlik=@e.Id">@Ui.Icon("scan", "i-sm", 2)Giriş Kontrolü</a>
                 }

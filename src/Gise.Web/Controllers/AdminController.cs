@@ -65,12 +65,15 @@ public class CheckInController(GiseDbContext db, IClock clock) : Controller
     public async Task<IActionResult> Index(int? etkinlik, CancellationToken ct)
     {
         var now = clock.Now;
-        var q = db.Events.AsNoTracking().Where(e => e.Status == EventStatus.Published && e.StartsAt > now.AddHours(-12));
+        var q = db.Events.AsNoTracking().Where(e => e.StartsAt > now.AddHours(-12) &&
+            (e.Status == EventStatus.Published ||
+             e.Status == EventStatus.Unpublished && db.Tickets.Any(t =>
+                 t.Order!.EventId == e.Id && t.Order.Status == OrderStatus.Confirmed && t.Status != TicketStatus.Cancelled)));
         if (!User.IsInRole(Roles.Admin)) q = q.Where(e => e.OrganizerId == User.Id());
         var events = await q.OrderBy(e => e.StartsAt).ToListAsync(ct);
 
         ViewData["Title"] = "Giriş Kontrolü";
-        ViewData["Nav"] = User.IsInRole(Roles.Admin) ? "yonetim" : "olustur";
+        ViewData["Nav"] = User.IsInRole(Roles.Admin) ? "yonetim" : "kontrol";
         ViewData["Selected"] = etkinlik is { } id && events.Any(e => e.Id == id) ? id : events.FirstOrDefault()?.Id;
         return View(events);
     }

@@ -158,8 +158,12 @@ public class OrganizerApiController(GiseDbContext db, TicketingService ticketing
         var ev = await db.Events.FindAsync([id], ct) ?? throw new DomainException("Etkinlik bulunamadı.", 404);
         var isAdmin = User.IsInRole(Roles.Admin);
         if (!isAdmin && ev.OrganizerId != User.Id()) throw new DomainException("Bu etkinlik sana ait değil.", 403);
-        if (!Enum.TryParse<EventStatus>(body.Status, out var status) || status == EventStatus.Draft)
-            throw new DomainException("Geçersiz durum.", 400, "status");
+        var status = body.Status switch
+        {
+            nameof(EventStatus.Published) => EventStatus.Published,
+            nameof(EventStatus.Unpublished) => EventStatus.Unpublished,
+            _ => throw new DomainException("Geçersiz durum.", 400, "status")
+        };
         var old = ev.Status;
         ev.Status = status;
         var me = await db.Users.FindAsync([User.Id()], ct);
@@ -186,6 +190,9 @@ public class OrganizerApiController(GiseDbContext db, TicketingService ticketing
     [HttpGet("events/{id:int}/checkin-stats")]
     public async Task<IActionResult> CheckInStats(int id, CancellationToken ct)
     {
+        var ev = await db.Events.FindAsync([id], ct) ?? throw new DomainException("Etkinlik bulunamadı.", 404);
+        if (!User.IsInRole(Roles.Admin) && ev.OrganizerId != User.Id())
+            throw new DomainException("Bu etkinlik sana ait değil.", 403);
         var (checkedIn, issued) = await ticketing.CheckInStatsAsync(id, ct);
         return Ok(new { CheckedIn = checkedIn, Issued = issued });
     }

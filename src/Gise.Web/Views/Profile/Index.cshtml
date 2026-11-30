@@ -122,7 +122,7 @@
                             <div class="row-main">
                                 <p class="row-title">@x.Event.Title</p>
                                 <p class="row-sub">@Ui.ShortDate(x.Event.StartsAt) · @x.Event.Venue</p>
-                                <div class="sales"><div class="progress" style="width:200px"><span style="width:@(pct)%"></span></div><span class="caption num">@Ui.Num(x.Sold) / @Ui.Num(x.Capacity) satıldı · @Ui.Tl(x.Revenue)@(x.Issued > 0 ? $" · {x.CheckedIn}/{x.Issued} giriş" : "")</span></div>
+                                <div class="sales"><div class="progress" style="width:200px"><span style="width:@(pct)%"></span></div><span class="caption num">@Ui.Num(x.Sold) / @Ui.Num(x.Capacity) satıldı · @Ui.Tl(x.Revenue)@(x.Sold > 0 ? $" · {x.CheckedIn}/{x.Sold} giriş" : "")</span></div>
                             </div>
                             <span data-status-pill>
                                 @if (past) { <span class="pill neutral">Sona erdi</span> }
@@ -131,11 +131,18 @@
                                 else { <span class="pill bad">Yayında değil</span> }
                             </span>
                             <div class="row-actions">
-                                @if (!past && x.Event.Status != EventStatus.Published)
+                                @if (!past)
                                 {
-                                    <button class="btn btn-tinted btn-sm" data-act="setStatus" data-id="@x.Event.Id" data-v="Published">Yayınla</button>
+                                    @if (x.Event.Status == EventStatus.Published)
+                                    {
+                                        <button class="btn btn-gray btn-sm" data-act="setStatus" data-id="@x.Event.Id" data-v="Unpublished">Yayından Kaldır</button>
+                                    }
+                                    else
+                                    {
+                                        <button class="btn btn-tinted btn-sm" data-act="setStatus" data-id="@x.Event.Id" data-v="Published">Yayınla</button>
+                                    }
                                 }
-                                else if (!past)
+                                @if (!past && (x.Event.Status == EventStatus.Published || x.Sold > 0))
                                 {
                                     <a class="btn btn-gray btn-sm" href="/giris-kontrol?etkinlik=@x.Event.Id">Giriş Kontrolü</a>
                                 }
@@ -144,7 +151,7 @@
                                     <a class="btn btn-gray btn-sm" href="/etkinlik/@x.Event.Id/duzenle">Düzenle</a>
                                 }
                                 <a class="btn btn-gray btn-sm" href="/etkinlik/@x.Event.Id">Görüntüle</a>
-                                @if (x.Sold == 0)
+                                @if (x.CanDelete)
                                 {
                                     <button class="btn btn-ban btn-sm" data-act="deleteEvent" data-id="@x.Event.Id" data-title="@x.Event.Title">Sil</button>
                                 }
