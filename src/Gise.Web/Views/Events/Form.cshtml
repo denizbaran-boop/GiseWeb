@@ -7,7 +7,7 @@
     <form id="cf" method="post" asp-antiforgery="true" action="@(Model.IsEdit ? $"/etkinlik/{Model.Id}/duzenle" : "/etkinlik/yeni")" enctype="multipart/form-data" novalidate>
         <div class="page-head">
             <div><p class="eyebrow">@(Model.IsEdit ? "Düzenleniyor" : ViewData["Org"] + " adına")</p><h1 class="large-title">@(Model.IsEdit ? Model.Title : "Yeni Etkinlik")</h1></div>
-            <div style="display:flex;gap:10px">
+            <div class="event-form-actions">
                 @if (Model.IsEdit && Model.CurrentStatus == EventStatus.Published)
                 {
                     <a class="btn btn-gray" href="/etkinlik/@Model.Id">Vazgeç</a>
@@ -32,6 +32,7 @@
                 <p class="section-head" style="margin-top:0">Temel bilgiler</p>
                 <div class="fieldset">
                     <div class="field"><label asp-for="Title">Etkinlik adı</label><input class="input" asp-for="Title" placeholder="ör. Kampüs Caz Gecesi" data-k="title"><span asp-validation-for="Title" class="field-error"></span></div>
+                    <div class="field"><label asp-for="Artist">Sanatçı (isteğe bağlı)</label><input class="input" asp-for="Artist"><span asp-validation-for="Artist" class="field-error"></span></div>
                     <div class="two">
                         <div class="field"><label asp-for="Category">Kategori</label><select class="input" asp-for="Category" asp-items="@(new SelectList(Catalog.Categories))" data-k="cat"></select></div>
                         <div class="field"><label asp-for="AgeLimit">Yaş sınırı</label><select class="input" asp-for="AgeLimit" asp-items="@(new SelectList(Catalog.AgeLimits))"></select></div>
@@ -57,6 +58,12 @@
                         <div class="field"><label asp-for="District">İlçe</label><input class="input" asp-for="District" placeholder="ör. Beyoğlu" data-k="district"><span asp-validation-for="District" class="field-error"></span></div>
                     </div>
                     <div class="field" style="max-width:50%"><label asp-for="Doors">Kapı açılışı (isteğe bağlı)</label><input class="input" asp-for="Doors" type="time"><span asp-validation-for="Doors" class="field-error"></span></div>
+                    <div class="field">
+                        <label asp-for="RefundWindowHours">İade için etkinlikten önce gerekli süre (saat)</label>
+                        <input class="input" asp-for="RefundWindowHours" min="0" aria-describedby="refundWindowHint">
+                        <span asp-validation-for="RefundWindowHours" class="field-error"></span>
+                        <p id="refundWindowHint" class="footnote">0 girersen biletler etkinlik başlayana kadar iptal edilebilir.</p>
+                    </div>
                 </div>
 
                 <p class="section-head">Kapak</p>

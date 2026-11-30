@@ -184,25 +184,38 @@
 
   /* ---------- bottom sheet (drag to dismiss) ---------- */
   let sheetEl = null, scrimEl = null, onCloseCb = null, lastFocus = null;
-  function openSheet(html, { onClose, label = "Pencere" } = {}) {
+  let inertBackground = [];
+
+  function sheetControls() {
+    return $$("a[href],button,input,select,textarea,[tabindex]", sheetEl)
+      .filter(el => el.tabIndex >= 0 && !el.matches(":disabled") && visible(el));
+  }
+
+  function openSheet(html, { onClose, label = "Pencere", returnFocus } = {}) {
     closeSheet(true);
-    lastFocus = document.activeElement;
+    lastFocus = returnFocus || document.activeElement;
     const L = $("#layer");
-    L.innerHTML = `<div class="overlay"><div class="scrim" data-act="closeSheet"></div><div class="sheet glass" role="dialog" aria-modal="true" aria-label="${esc(label)}"><div class="grabber" data-drag aria-hidden="true"></div>${html}</div></div>`;
+    L.innerHTML = `<div class="overlay"><div class="scrim" data-act="closeSheet"></div><div class="sheet glass" role="dialog" aria-modal="true" aria-label="${esc(label)}" tabindex="-1"><div class="grabber" data-drag aria-hidden="true"></div>${html}</div></div>`;
     sheetEl = $(".sheet", L); scrimEl = $(".scrim", L); onCloseCb = onClose || null;
+    inertBackground = [...document.body.children].filter(el => el !== L && !el.inert);
+    inertBackground.forEach(el => { el.inert = true; });
     document.body.classList.add("sheet-open");
     const sp = spring(.32, .86);
     if (REDUCED()) sheetEl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
     else sheetEl.animate([{ transform: "translateY(105%)" }, { transform: "translateY(0)" }], { duration: sp.duration, easing: sp.easing });
     scrimEl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250, fill: "forwards" });
     bindDrag(sheetEl);
-    setTimeout(() => { const f = sheetEl && sheetEl.querySelector("input:not([type=hidden]),select,textarea,button:not([data-act=closeSheet])"); f && f.focus({ preventScroll: true }); }, 60);
+    const first = sheetControls().find(el => el.dataset.act !== "closeSheet") || sheetControls()[0] || sheetEl;
+    first.focus({ preventScroll: true });
     return sheetEl;
   }
   const currentY = el => new DOMMatrixReadOnly(getComputedStyle(el).transform).m42;
   function closeSheet(instant = false, velocity = 0) {
     if (!sheetEl) return;
     const el = sheetEl, sc = scrimEl, cb = onCloseCb; sheetEl = null; scrimEl = null; onCloseCb = null;
+    el.inert = true;
+    inertBackground.forEach(element => { element.inert = false; });
+    inertBackground = [];
     document.body.classList.remove("sheet-open");
     if (cb) try { cb(); } catch (e) { console.error(e); }
     if (lastFocus && document.contains(lastFocus)) lastFocus.focus({ preventScroll: true });
@@ -283,7 +296,21 @@
       case "closeSheet": closeSheet(); break;
     }
   });
-  document.addEventListener("keydown", e => { if (e.key === "Escape" && sheetEl) closeSheet(); });
+  document.addEventListener("keydown", e => {
+    if (!sheetEl) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeSheet();
+    } else if (e.key === "Tab") {
+      const controls = sheetControls();
+      const first = controls[0], last = controls.at(-1);
+      const active = document.activeElement;
+      if (!controls.includes(active) || (e.shiftKey ? active === first : active === last)) {
+        e.preventDefault();
+        ((e.shiftKey ? last : first) || sheetEl).focus();
+      }
+    }
+  });
   window.addEventListener("unhandledrejection", e => { if (e.reason instanceof ApiError) { toast(e.reason.message, null, "bad"); e.preventDefault(); } });
 
   window.G = { $, $$, esc, tl, num, debounce, ic, avatar, avatarBg, initials, spring, REDUCED, api, ApiError, validateForm, validateField, bindValidation, applyServerErrors, setError, busy, toast, openSheet, closeSheet, sheetHead, confirmSheet, card, setTheme, isDark };

@@ -1,7 +1,7 @@
 -- Gişe Web — database schema (SQLite)
--- Generated from the EF Core migration "InitialCreate" with:
+-- Generated from the EF Core migrations with:
 --     cd src/Gise.Web && dotnet ef migrations script -o ../../database/schema.sql
--- The application applies this migration automatically on start-up, so running this file is optional.
+-- The application applies migrations automatically on start-up, so running this file is optional.
 -- Manual setup:   sqlite3 src/Gise.Web/gise.db < database/schema.sql
 -- Demo data (users, events, orders, tickets) is inserted by src/Gise.Web/Data/DbSeeder.cs on the first run.
 
@@ -140,6 +140,17 @@ CREATE UNIQUE INDEX "IX_Users_Username" ON "Users" ("Username");
 
 INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
 VALUES ('20261123121025_InitialCreate', '10.0.15');
+
+COMMIT;
+
+BEGIN TRANSACTION;
+
+ALTER TABLE "OrderItems" ADD "UnitTaxKurus" INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE "Events" ADD "Artist" TEXT NULL;
+ALTER TABLE "Events" ADD "RefundWindowHours" INTEGER NOT NULL DEFAULT 48;
+
+INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+VALUES ('20261130193309_CheckoutAndEventDetails', '10.0.15');
 
 COMMIT;
 

@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Gise.Web.Data;
 using Gise.Web.Models;
 using Gise.Web.Services;
 using Gise.Web.ViewModels;
@@ -120,6 +121,31 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
         var res = await _f.CreateClient().PostAsJsonAsync("/api/orders/hold", new { eventId = 1, lines = new[] { new { tierId = 1, quantity = 1 } } });
         Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
         Assert.Equal("application/problem+json", res.Content.Headers.ContentType!.MediaType);
+    }
+
+    [Theory]
+    [InlineData("mert@sahnekolektif.com")]
+    [InlineData("zeynep@gise.app")]
+    public async Task Checkout_is_available_only_to_attendees(string login)
+    {
+        var client = _f.CreateClient();
+        var form = await client.GetStringAsync("/giris");
+        var csrf = System.Text.RegularExpressions.Regex.Match(form,
+            """name="__RequestVerificationToken"[^>]*value="([^"]+)""").Groups[1].Value;
+        Assert.NotEmpty(csrf);
+        var signIn = await client.PostAsync("/giris", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["Login"] = login,
+            ["Password"] = DbSeeder.DemoPassword,
+            ["__RequestVerificationToken"] = csrf
+        }));
+        Assert.DoesNotContain("/giris", signIn.RequestMessage!.RequestUri!.AbsolutePath);
+
+        var hold = await client.PostAsJsonAsync("/api/orders/hold", new { eventId = 1, lines = new[] { new { tierId = 1, quantity = 1 } } });
+        Assert.Equal(HttpStatusCode.Forbidden, hold.StatusCode);
+        var pay = await client.PostAsJsonAsync("/api/orders/GS-DEMOTEST/pay", new { });
+        Assert.Equal(HttpStatusCode.Forbidden, pay.StatusCode);
+        Assert.DoesNotContain("Biletlerim", await client.GetStringAsync("/profil"));
     }
 
     [Fact]

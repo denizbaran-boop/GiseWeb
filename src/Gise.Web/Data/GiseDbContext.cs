@@ -28,6 +28,7 @@ public class GiseDbContext(DbContextOptions<GiseDbContext> options) : DbContext(
             e.HasOne(x => x.Organizer).WithMany(u => u.Events).HasForeignKey(x => x.OrganizerId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => new { x.Status, x.StartsAt });
             e.HasIndex(x => x.Category);
+            e.Property(x => x.RefundWindowHours).HasDefaultValue(Event.DefaultRefundWindowHours).HasSentinel(-1);
         });
 
         b.Entity<TicketTier>(e =>

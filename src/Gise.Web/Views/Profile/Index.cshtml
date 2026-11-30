@@ -3,10 +3,9 @@
 @{
     ViewData["Page"] = "profile";
     var me = Model.Me;
-    var isOrg = me.Role == UserRole.Organizer;
+    var isAttendee = me.Role == UserRole.Attendee;
+    var now = Clock.Now;
     var segs = new List<(string key, string q, string label)> { ("upcoming", "", "Yaklaşan"), ("past", "gecmis", "Geçmiş") };
-    if (isOrg) segs.Add(("mine", "etkinliklerim", "Etkinliklerim"));
-    var refundDeadline = TicketingService.RefundWindow;
 }
 <main class="page">
     <div class="profile-grid">
@@ -16,35 +15,46 @@
                 <h1 class="title2">@me.FullName</h1>
                 <p class="subhead">@@@me.Username</p>
                 <span class="pill @(me.Role == UserRole.Attendee ? "neutral" : "accent")" style="margin-top:6px">@Roles.Label(me.Role)@(me.OrganizationName is null ? "" : " · " + me.OrganizationName)</span>
-                <div class="me-stats">
-                    <div><b class="num" id="activeCount">@Model.ActiveCount</b><span class="caption">Aktif bilet</span></div>
-                    <div><b class="num">@Model.AttendedCount</b><span class="caption">Katıldığı etkinlik</span></div>
-                </div>
+                @if (isAttendee)
+                {
+                    <div class="me-stats">
+                        <div><b class="num" id="activeCount">@Model.ActiveCount</b><span class="caption">Aktif bilet</span></div>
+                        <div><b class="num">@Model.AttendedCount</b><span class="caption">Katıldığı etkinlik</span></div>
+                    </div>
+                }
             </section>
             <p class="section-head">Hesap</p>
             <ul class="list">
                 <li><a class="row" href="/ayarlar"><span class="row-icon" style="background:#8E8E93">@Ui.Icon("gear", "i-sm", 2)</span><span class="row-main"><span class="row-title">Hesap Ayarları</span><span class="row-sub" style="display:block">Kullanıcı adı, e-posta, şifre</span></span>@Ui.Icon("chevR", "chev i-sm", 2.2)</a></li>
-                <li class="row"><span class="row-icon" style="background:#FF3B30">@Ui.Icon("bell", "i-sm", 2)</span><span class="row-main"><label class="row-title" for="notif">Etkinlik hatırlatmaları</label></span><span class="switch"><input type="checkbox" id="notif" role="switch" checked="@me.RemindersEnabled"><span></span></span></li>
+                @if (isAttendee)
+                {
+                    <li class="row"><span class="row-icon" style="background:#FF3B30">@Ui.Icon("bell", "i-sm", 2)</span><span class="row-main"><label class="row-title" for="notif">Etkinlik hatırlatmaları</label></span><label class="switch"><input type="checkbox" id="notif" role="switch" checked="@me.RemindersEnabled" aria-label="Etkinlik hatırlatmaları"><span></span></label></li>
+                }
                 <li class="row"><span class="row-icon" style="background:#5E5CE6">@Ui.Icon("circleHalf", "i-sm", 2)</span><span class="row-main"><span class="row-title">Görünüm</span></span>
                     <div class="seg" role="group" aria-label="Görünüm" id="themeSeg">
-                        <button type="button" data-act="theme" data-v="system" style="height:30px;padding:0 12px;font-size:13px">Sistem</button>
-                        <button type="button" data-act="theme" data-v="light" style="height:30px;padding:0 12px;font-size:13px">Açık</button>
-                        <button type="button" data-act="theme" data-v="dark" style="height:30px;padding:0 12px;font-size:13px">Koyu</button>
+                        <button type="button" data-act="theme" data-v="system">Sistem</button>
+                        <button type="button" data-act="theme" data-v="light">Açık</button>
+                        <button type="button" data-act="theme" data-v="dark">Koyu</button>
                     </div></li>
                 <li><form method="post" asp-antiforgery="true" action="/cikis"><button class="row" type="submit"><span class="row-icon" style="background:var(--bad)">@Ui.Icon("out", "i-sm", 2)</span><span class="row-main"><span class="row-title" style="color:var(--bad)">Çıkış Yap</span></span></button></form></li>
             </ul>
             <p class="section-foot">Üyelik: @Ui.MonthYear(me.CreatedAt) · @me.Email</p>
         </div>
 
+        @if (Model.Tab != "account")
+        {
         <section aria-labelledby="tk">
             <div class="page-head" style="margin-bottom:18px">
                 <h2 class="large-title" id="tk">@(Model.Tab == "mine" ? "Etkinliklerim" : "Biletlerim")</h2>
-                <nav class="seg" aria-label="Bilet listesi">
-                    @foreach (var s in segs)
-                    {
-                        <a href="/profil@(s.q == "" ? "" : "?sekme=" + s.q)" aria-pressed="@(Model.Tab == s.key ? "true" : "false")" aria-current="@(Model.Tab == s.key ? "page" : null)">@s.label</a>
-                    }
-                </nav>
+                @if (isAttendee)
+                {
+                    <nav class="seg" aria-label="Bilet listesi">
+                        @foreach (var s in segs)
+                        {
+                            <a href="/profil@(s.q == "" ? "" : "?sekme=" + s.q)" aria-pressed="@(Model.Tab == s.key ? "true" : "false")" aria-current="@(Model.Tab == s.key ? "page" : null)">@s.label</a>
+                        }
+                    </nav>
+                }
             </div>
 
             @if (Model.Tab == "upcoming")
@@ -58,7 +68,7 @@
                     <div class="stubs" id="stubs">
                         @foreach (var r in Model.Upcoming)
                         {
-                            var refundable = r.Event.StartsAt - Clock.Now > refundDeadline;
+                            var refundable = r.Event.AllowsRefundAt(now);
                             <div class="stub" data-ticket="@r.Ticket.Id">
                                 <div class="stub-art"><img src="@r.Event.CoverImage" alt=""></div>
                                 <div class="stub-main">
@@ -69,9 +79,10 @@
                                 <span class="notch t"></span><span class="notch b"></span>
                                 <div class="stub-side">
                                     <button class="btn btn-tinted btn-sm" data-act="showPass" data-id="@r.Ticket.Id">@Ui.Icon("qr", "i-sm", 2)Bileti Göster</button>
+                                    <a class="btn btn-gray btn-sm" href="/bilet/@r.Ticket.Id/pdf" aria-label="PDF indir: @r.Ticket.Code">PDF İndir</a>
                                     @if (r.Ticket.Status == TicketStatus.Issued)
                                     {
-                                        <button class="btn btn-plain btn-sm cancel-btn" data-act="cancelTicket" data-id="@r.Ticket.Id" data-title="@r.Event.Title" data-price="@Ui.Tl(r.Tier.Price)" data-refundable="@(refundable ? "1" : "0")">İptal Et</button>
+                                        <button class="btn btn-plain btn-sm cancel-btn" data-act="cancelTicket" data-id="@r.Ticket.Id" data-title="@r.Event.Title" data-price="@Ui.Tl(r.PaidPrice)" data-refundable="@(refundable ? "1" : "0")">İptal Et</button>
                                     }
                                 </div>
                             </div>
@@ -99,6 +110,7 @@
                                     @if (cancelled) { <span class="pill bad">İptal edildi</span> }
                                     else if (r.Ticket.Status == TicketStatus.Redeemed) { <span class="pill neutral">@Ui.Icon("check", "i-sm", 2.4)Katıldın</span> }
                                     else { <span class="pill neutral">Kullanılmadı</span> }
+                                    <a class="btn btn-gray btn-sm" href="/bilet/@r.Ticket.Id/pdf" aria-label="PDF indir: @r.Ticket.Code">PDF İndir</a>
                                 </div>
                             </div>
                         }
@@ -162,6 +174,7 @@
                 <p class="section-foot"><a class="link" href="/etkinlik/yeni">Yeni etkinlik oluştur</a></p>
             }
         </section>
+        }
     </div>
 </main>
 @section Scripts { <script src="~/js/profile.js" asp-append-version="true"></script> }

@@ -2,6 +2,7 @@
 (function () {
   const { $, api, esc, tl, ic, spring, REDUCED, toast } = G;
   const root = $("#ai-root"); if (!root) return;
+  const canPurchase = !["admin", "organizer"].includes(document.body.dataset.role);
   const KEY = "gise-ai-v2";
   let EVENTS = null;
   const S = (() => { try { return JSON.parse(sessionStorage.getItem(KEY)) || {}; } catch { return {}; } })();
@@ -64,6 +65,7 @@
     const now = day0(new Date());
     const greet = q.toks.length <= 3 && hasW(q, "merhaba", "selam", "hello", "hi", "hey", "günaydın");
     const buy = hasW(q, "al", "alalım", "alayım", "alırım", "satın", "buy", "book", "reserve", "rezerv") || /\d+\s*(tam|öğrenci|bilet|ticket|student|kişi|person|seat)/.test(q.t);
+    if (buy && !canPurchase) return { lang, html: tr ? "Bilet satın alma katılımcı hesaplarına açık." : "Ticket purchases are available to attendee accounts." };
     const infoQ = hasW(q, "kaçta", "saat", "kapı", "kapılar", "when", "time", "door", "doors", "nerede", "where", "fiyat", "price", "kaç", "how much", "tarih", "date", "yaş", "age", "kimlik", "id", "bring", "getir", "detay", "detail");
     const student = hasW(q, "öğrenci", "student");
     if (greet) return { lang, html: tr ? "Merhaba! Etkinlik bulmana yardım edebilirim. Kategori, tarih, bütçe ya da yakınlığa göre sorabilirsin." : "Hi! I can help you find events. Ask by category, date, budget or distance.", chips: tr ? ["Yakınımdaki konserler", "Bu hafta sonu ne var?", "300 TL altı etkinlikler"] : ["Concerts near me", "What's on this weekend?", "Events under 300 TL"] };
@@ -86,7 +88,9 @@
       const sid = hasW(q, "kimlik", "id", "bring", "getir"), op = ogrPrice(one);
       const html = tr ? `<b>${esc(one.title)}</b>: ${esc(one.longDate)}, saat ${one.time} (kapılar ${one.doors}). ${esc(one.venue)}, ${esc(one.district)}. Tam ${tl(one.tam.price)}${op ? `, öğrenci ${tl(op)}` : ""}. Yaş sınırı: ${esc(one.age)}.${sid ? " Öğrenci biletinde girişte öğrenci kimliği kontrol ediliyor." : ""}`
         : `<b>${esc(one.title)}</b>: ${enLong(one)} at ${one.time} (doors ${one.doors}). ${esc(one.venue)}, ${esc(one.district)}. Regular ${tl(one.tam.price)}${op ? `, student ${tl(op)}` : ""}. Age: ${one.age === "Herkes" ? "all ages" : esc(one.age)}.${sid ? " Yes, student IDs are checked at the door." : ""}`;
-      return { lang, html, actions: [{ label: tr ? "Bilet Al" : "Get Tickets", act: "aiGo", v: one.id, primary: true }], chips: tr ? ["2 tam bilet al", "Öğrenci bileti al"] : ["Buy 2 tickets", "Buy a student ticket"] };
+      const label = canPurchase ? (tr ? "Bilet Al" : "Get Tickets") : (tr ? "Etkinliğe Git" : "View Event");
+      const chips = canPurchase ? (tr ? ["2 tam bilet al", "Öğrenci bileti al"] : ["Buy 2 tickets", "Buy a student ticket"]) : [];
+      return { lang, html, actions: [{ label, act: "aiGo", v: one.id, primary: true }], chips };
     }
 
     let list = EVENTS.filter(e => day0(d(e)) >= now); const notes = [];
@@ -144,7 +148,7 @@
     if (m.html) h += `<div class="bubble b-ai">${m.html}</div>`;
     if (m.ids && m.ids.length && EVENTS) h += `<div class="opts">${m.ids.map(id => optHTML(id, m)).join("")}</div>`;
     if (m.after) h += `<div class="bubble b-ai">${esc(m.after)}</div>`;
-    if (m.actions) h += `<div class="ai-row">${m.actions.map(a => `<button type="button" class="btn ${a.primary ? "btn-primary" : "btn-gray"} btn-sm" data-ai="${a.act}" data-v="${esc(a.v)}">${esc(a.label)}</button>`).join("")}</div>`;
+    if (m.actions) h += `<div class="ai-row">${m.actions.filter(a => canPurchase || a.act !== "aiCheckout").map(a => `<button type="button" class="btn ${a.primary ? "btn-primary" : "btn-gray"} btn-sm" data-ai="${a.act}" data-v="${esc(a.v)}">${esc(a.label)}</button>`).join("")}</div>`;
     if (m.chips) h += `<div class="ai-row">${m.chips.map(c => `<button type="button" class="sugg" data-ai="aiChip" data-v="${esc(c)}">${esc(c)}</button>`).join("")}</div>`;
     return h;
   }
@@ -185,7 +189,10 @@
       case "aiChip": send(v); break;
       case "aiMic": toast("Sesli giriş henüz yok; yazarak sorabilirsin."); break;
       case "aiGo": location.href = `/etkinlik/${v}`; break;
-      case "aiCheckout": { const [id, sec] = v.split("|"); location.href = `/etkinlik/${id}?sec=${sec}&odeme=1`; break; }
+      case "aiCheckout": {
+        if (!canPurchase) break;
+        const [id, sec] = v.split("|"); location.href = `/etkinlik/${id}?sec=${sec}&odeme=1`; break;
+      }
     }
   });
 

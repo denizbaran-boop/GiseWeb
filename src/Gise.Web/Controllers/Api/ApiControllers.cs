@@ -33,7 +33,7 @@ public class EventsApiController(EventQueryService events, GiseDbContext db) : C
     }
 }
 
-[ApiController, Authorize, Route("api")]
+[ApiController, Authorize(Roles = Roles.Attendee), Route("api")]
 public class OrdersApiController(TicketingService ticketing, IClock clock) : ControllerBase
 {
     /// <summary>Step 1 of checkout: hold the selected seats for 10 minutes (FR-04).</summary>
@@ -43,7 +43,7 @@ public class OrdersApiController(TicketingService ticketing, IClock clock) : Con
         var order = await ticketing.HoldAsync(User.Id(), req.EventId, req.Lines.Select(l => new HoldLine(l.TierId, l.Quantity)), ct);
         return Ok(new
         {
-            order.Code, order.Total, ExpiresAt = order.ExpiresAt,
+            order.Code, order.Subtotal, order.Tax, order.Total, ExpiresAt = order.ExpiresAt,
             SecondsLeft = (int)(order.ExpiresAt!.Value - clock.Now).TotalSeconds,
         });
     }
@@ -68,7 +68,7 @@ public class OrdersApiController(TicketingService ticketing, IClock clock) : Con
     public async Task<IActionResult> CancelTicket(int id, CancellationToken ct)
     {
         var refund = await ticketing.CancelTicketAsync(User.Id(), id, ct);
-        return Ok(new { Refund = refund, Message = $"Bilet iptal edildi; {Ui.Tl(refund)} kartına iade edilecek." });
+        return Ok(new { Refund = refund, Message = $"Bilet iptal edildi; {Ui.Tl(refund)} demo iadesi kaydedildi." });
     }
 }
 

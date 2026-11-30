@@ -167,6 +167,9 @@ public class EventFormVm : IValidatableObject
     [Required(ErrorMessage = "Etkinlik adını gir."), StringLength(60, MinimumLength = 3, ErrorMessage = "Etkinlik adı 3–60 karakter olmalı.")]
     public string Title { get; set; } = "";
 
+    [StringLength(60, ErrorMessage = "Sanatçı adı en fazla 60 karakter olabilir.")]
+    public string? Artist { get; set; }
+
     [Required] public string Category { get; set; } = "Konser";
     [Required] public string AgeLimit { get; set; } = "Herkes";
 
@@ -179,6 +182,9 @@ public class EventFormVm : IValidatableObject
     [Required(ErrorMessage = "Tarih seç.")] public DateOnly? Date { get; set; }
     [Required(ErrorMessage = "Saat seç.")] public TimeOnly? Time { get; set; } = new(20, 0);
     public TimeOnly? Doors { get; set; }
+
+    [Range(0, int.MaxValue, ErrorMessage = "İade süresini sıfır veya pozitif saat olarak gir.")]
+    public int RefundWindowHours { get; set; } = Event.DefaultRefundWindowHours;
 
     [Required(ErrorMessage = "Mekânı gir."), StringLength(80, ErrorMessage = "Mekân adı en fazla 80 karakter.")]
     public string Venue { get; set; } = "";

@@ -62,6 +62,10 @@ namespace Gise.Web.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Artist")
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Category")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -95,6 +99,11 @@ namespace Gise.Web.Data.Migrations
 
                     b.Property<int>("OrganizerId")
                         .HasColumnType("INTEGER");
+
+                    b.Property<int>("RefundWindowHours")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(48);
 
                     b.Property<DateTime>("StartsAt")
                         .HasColumnType("TEXT");
@@ -193,6 +202,9 @@ namespace Gise.Web.Data.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("UnitPrice")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("UnitTaxKurus")
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");

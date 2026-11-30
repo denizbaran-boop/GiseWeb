@@ -22,8 +22,8 @@ The static screens from Project #2 are now a working web application: Razor view
 
 | # | Workflow | Steps |
 | --- | --- | --- |
-| 1 | **Buy tickets** (Attendee) | Search and filter events without page reload → event page → choose ticket tiers → seats are held for 10 minutes (live countdown) → card form (mock payment) → confirmation with one signed QR code per ticket → *Profil → Biletlerim*: show pass, print/PDF, cancel and refund until 48 h before the event |
-| 2 | **Manage events** (Organizer) — full CRUD | **Create** an event with ticket tiers and cover image (optional "AI ile yaz" description) → publish or save as draft → **read** it in Keşfet and in *Profil → Etkinliklerim* with sales and revenue → **edit** details, tiers and capacities → **delete** it while no tickets are sold (otherwise unpublish) |
+| 1 | **Buy tickets** (Attendee) | Search and filter events without page reload → choose ticket tiers → hold seats for 10 minutes → review subtotal, included demo tax and total → mock card payment → one signed QR per ticket → *Profil → Biletlerim*: view upcoming/past tickets, download PDFs and cancel within the event’s refund window |
+| 2 | **Manage events** (Organizer) — full CRUD | **Create** an event with ticket tiers, cover image, an optional artist and a refund window (48 h by default) → optionally generate a description with "AI ile yaz" → publish or save as draft → track sales and check-in under *Profil → Etkinliklerim* → edit details, tiers and capacities → delete while there are no orders or unpublish |
 | 3 | **Door check-in** (Organizer) | *Giriş Kontrolü* → choose event → type the ticket code or scan the QR with the camera → green approval or red rejection (already used, cancelled, other event, forged) → live counter |
 | 4 | **Moderation** (Admin) | Search/filter users → ban for 7/30 days or permanently (with undo) → banned user is signed out → unpublish or delete events → audit log of critical actions |
 
@@ -42,7 +42,7 @@ Open **http://localhost:5102**. On the first start the application creates `src/
 
 - Open the solution `GiseWeb.slnx` in Visual Studio 2022 (17.13+), JetBrains Rider or VS Code to run it from an IDE.
 - **Reset demo data:** stop the app and delete `src/Gise.Web/gise.db`.
-- **Run the tests:** `dotnet test` in this folder (31 tests).
+- **Run the tests:** `dotnet test` from the repository root.
 
 ### Optional: live demo on Render
 
@@ -69,6 +69,7 @@ No secrets are committed. To use a real language model, store the key outside th
 | Microsoft.EntityFrameworkCore.Design 10.0.15 | Migration tooling (`dotnet ef`) |
 | BCrypt.Net-Next 4.2.0 | Password hashing |
 | QRCoder 1.9.0 | QR codes on tickets |
+| QuestPDF 2026.9.2 | Downloadable ticket PDFs (Community license for this educational project) |
 | xUnit, Microsoft.AspNetCore.Mvc.Testing (tests only) | Unit and integration tests |
 
 The frontend uses no external libraries (vanilla JavaScript and CSS).
@@ -86,7 +87,7 @@ Demo accounts (fictional people, password for all: `Gise2026!`). The sign-in pag
 
 Seed data: 18 users, 14 events (12 upcoming, 2 past), 3 ticket tiers per event, confirmed orders with tickets and audit log entries — see `src/Gise.Web/Data/DbSeeder.cs`. Event dates are relative to the first start, so the catalog is always in the future.
 
-**Test cards** for the mock payment (nothing is charged): `4242 4242 4242 4242` is approved, `4000 0000 0000 0002` is declined. Use any future expiry (e.g. `08/29`) and any 3-digit CVC.
+**Test cards** for the mock payment (nothing is charged): `4242 4242 4242 4242` is approved, `4000 0000 0000 0002` is declined. Use any future expiry (e.g. `08/29`) and any 3-digit CVC. The listed prices include a demo tax (10% by default, configurable through `Gise:DemoPayment:TaxRatePercent`). The calculation is stored with the order items in kuruş.
 
 ## 5. How the project requirements are met
 
@@ -112,7 +113,7 @@ Seed data: 18 users, 14 events (12 upcoming, 2 past), 3 ticket tiers per event, 
 | `POST /api/organizer/checkin` · `GET /api/organizer/events/{id}/checkin-stats` | Door check-in |
 | `GET /api/admin/users` · `POST /api/admin/users/{id}/ban` · `POST /api/admin/users/{id}/unban` | Admin |
 
-**Validation** — rules are declared once on the view models (`ViewModels/ViewModels.cs`, DataAnnotations and `IValidatableObject`), checked in the browser from the generated `data-val-*` attributes, and always re-checked on the server. Examples: required fields, username pattern and uniqueness, password strength, Luhn card check and expiry, event at least 2 hours ahead, unique tier names, capacity not below tickets sold, cover file type/size/signature. Business rules (sold out, 6 tickets per person, 48-hour refund window, bans, ownership) are enforced in the services and by database constraints.
+**Validation** — rules are declared once on the view models (`ViewModels/ViewModels.cs`, DataAnnotations and `IValidatableObject`), checked in the browser from the generated `data-val-*` attributes, and always re-checked on the server. Examples: required fields, username pattern and uniqueness, password strength, Luhn card check and expiry, event at least 2 hours ahead, unique tier names, capacity not below tickets sold, cover file type/size/signature. Server rules cover attendee-only checkout, sold-out tiers, the six-ticket limit, event-specific refund windows, bans and ownership.
 
 **Error handling** — business errors become RFC 7807 `application/problem+json` responses (400/401/402/403/404/409/410) or friendly pages; unexpected exceptions are logged and shown as a 500 page with a trace id; 404/403 pages are styled; the client adds a 12-second timeout, shows field errors next to inputs, and recovers from conflicts (refreshes availability, resets an expired hold). The AI copywriter times out after 4 seconds and falls back to a template.
 

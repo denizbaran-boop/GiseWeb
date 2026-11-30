@@ -1,6 +1,7 @@
 using Gise.Web.Data;
 using Gise.Web.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Gise.Web.Services;
 
@@ -8,23 +9,30 @@ public record HoldLine(int TierId, int Quantity);
 public class CheckInCounts { public int CheckedIn { get; set; } public int Issued { get; set; } }
 public record CheckInResult(string AttendeeName, string TierName, string Code, int CheckedIn, int Issued);
 
+public class DemoPaymentOptions
+{
+    public decimal TaxRatePercent { get; set; } = 10m;
+}
+
 /// <summary>
 /// Ticket purchase workflow: hold seats (10 min) → pay → issue tickets; plus refunds and door check-in.
 /// Seat counts are changed with single conditional UPDATE statements inside a transaction,
 /// so two buyers can never take the last seat at the same time (NFR-04).
 /// </summary>
-public class TicketingService(GiseDbContext db, IClock clock, TicketTokenService tokens, AuditService audit)
+public class TicketingService(GiseDbContext db, IClock clock, TicketTokenService tokens, AuditService audit,
+    IOptions<DemoPaymentOptions> paymentOptions)
 {
     public const int MaxPerUserPerEvent = 6;
     public static readonly TimeSpan HoldDuration = TimeSpan.FromMinutes(10);
-    public static readonly TimeSpan RefundWindow = TimeSpan.FromHours(48);
 
     public async Task<Order> HoldAsync(int userId, int eventId, IEnumerable<HoldLine> requested, CancellationToken ct = default)
     {
         var now = clock.Now;
         var user = await db.Users.FindAsync([userId], ct) ?? throw new DomainException("Oturumun sona ermiş; yeniden giriş yap.", 401);
+        if (user.Role != UserRole.Attendee) throw new DomainException("Yalnızca katılımcılar bilet alabilir.", 403);
         if (user.IsBanned(now)) throw new DomainException("Hesabın askıya alındığı için bilet alamazsın.", 403);
 
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var ev = await db.Events.Include(e => e.Tiers).AsNoTracking().FirstOrDefaultAsync(e => e.Id == eventId, ct)
                  ?? throw new DomainException("Etkinlik bulunamadı.", 404);
         if (ev.Status != EventStatus.Published) throw new DomainException("Bu etkinlik şu an satışta değil.", 409);
@@ -42,8 +50,6 @@ public class TicketingService(GiseDbContext db, IClock clock, TicketTokenService
             throw new DomainException(owned == 0
                 ? $"Kişi başı en fazla {MaxPerUserPerEvent} bilet alınabilir."
                 : $"Kişi başı en fazla {MaxPerUserPerEvent} bilet alınabilir; bu etkinlik için zaten {owned} biletin var.", 409, "lines");
-
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
 
         // An unpaid hold for the same event is replaced by the new selection.
         var previous = await db.Orders.Include(o => o.Items)
@@ -65,11 +71,22 @@ public class TicketingService(GiseDbContext db, IClock clock, TicketTokenService
             }
         }
 
+        var taxRate = paymentOptions.Value.TaxRatePercent;
+        var items = lines.Select(line =>
+        {
+            var price = ev.Tiers.First(tier => tier.Id == line.TierId).Price;
+            return new OrderItem
+            {
+                TierId = line.TierId, Quantity = line.Quantity, UnitPrice = price,
+                // The listed price includes demo tax. Freeze the per-ticket share at checkout.
+                UnitTaxKurus = (int)Math.Round(price * 100m * taxRate / (100m + taxRate), MidpointRounding.AwayFromZero)
+            };
+        }).ToList();
         var order = new Order
         {
             Code = Codes.OrderCode(), UserId = userId, EventId = eventId, Status = OrderStatus.Pending,
             CreatedAt = now, ExpiresAt = now + HoldDuration,
-            Items = lines.Select(l => new OrderItem { TierId = l.TierId, Quantity = l.Quantity, UnitPrice = ev.Tiers.First(t => t.Id == l.TierId).Price }).ToList()
+            Items = items
         };
         order.Total = order.Items.Sum(i => i.Quantity * i.UnitPrice);
         db.Orders.Add(order);
@@ -81,16 +98,23 @@ public class TicketingService(GiseDbContext db, IClock clock, TicketTokenService
     public async Task<Order> PayAsync(int userId, string code, string cardNumber, CancellationToken ct = default)
     {
         var now = clock.Now;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var order = await db.Orders.Include(o => o.Items).Include(o => o.User).Include(o => o.Event)
             .FirstOrDefaultAsync(o => o.Code == code && o.UserId == userId, ct)
             ?? throw new DomainException("Sipariş bulunamadı.", 404);
 
-        if (order.Status == OrderStatus.Confirmed) return order; // idempotent: double-click on "Öde"
+        if (order.User!.Role != UserRole.Attendee) throw new DomainException("Yalnızca katılımcılar bilet alabilir.", 403);
+        if (order.Status == OrderStatus.Confirmed)
+        {
+            await db.Entry(order).Collection(o => o.Tickets).LoadAsync(ct);
+            return order;
+        }
         if (order.Status != OrderStatus.Pending) throw new DomainException("Bu rezervasyon artık geçerli değil; biletleri yeniden seç.", 410);
         if (order.ExpiresAt <= now)
         {
             await ReleaseAsync(order, OrderStatus.Expired, ct);
             await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
             throw new DomainException("10 dakikalık rezervasyon süren doldu; biletleri yeniden seç.", 410);
         }
         if (order.User!.IsBanned(now)) throw new DomainException("Hesabın askıya alındığı için ödeme yapılamaz.", 403);
@@ -109,40 +133,51 @@ public class TicketingService(GiseDbContext db, IClock clock, TicketTokenService
         order.CardLast4 = digits[^4..];
         audit.Log(userId, order.User.FullName, "order.paid", $"{order.Code} · {order.Event!.Title} · {order.Tickets.Count} bilet · ₺{order.Total}");
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return order;
     }
 
     public async Task CancelHoldAsync(int userId, string code, CancellationToken ct = default)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var order = await db.Orders.Include(o => o.Items).FirstOrDefaultAsync(o => o.Code == code && o.UserId == userId, ct);
         if (order is null || order.Status != OrderStatus.Pending) return;
         await ReleaseAsync(order, OrderStatus.Cancelled, ct);
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
     }
 
-    /// <summary>FR-11: an attendee may cancel a ticket until 48 hours before the event.</summary>
+    /// <summary>FR-11: cancellation is available until the event's refund deadline.</summary>
     public async Task<int> CancelTicketAsync(int userId, int ticketId, CancellationToken ct = default)
     {
         var now = clock.Now;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var ticket = await db.Tickets.Include(t => t.Order).ThenInclude(o => o!.Event).Include(t => t.Order).ThenInclude(o => o!.Items).Include(t => t.Order).ThenInclude(o => o!.User)
             .FirstOrDefaultAsync(t => t.Id == ticketId && t.Order!.UserId == userId, ct)
             ?? throw new DomainException("Bilet bulunamadı.", 404);
         if (ticket.Status == TicketStatus.Cancelled) throw new DomainException("Bu bilet zaten iptal edilmiş.", 409);
         if (ticket.Status == TicketStatus.Redeemed) throw new DomainException("Kullanılmış bilet iptal edilemez.", 409);
-        if (ticket.Order!.Event!.StartsAt - now < RefundWindow) throw new DomainException("İade süresi doldu: etkinliğe 48 saatten az kaldı.", 409);
+        var order = ticket.Order!;
+        var ev = order.Event!;
+        if (!ev.AllowsRefundAt(now))
+            throw new DomainException(ev.RefundWindowHours == 0
+                ? "Bu etkinlik için iade süresi doldu."
+                : $"İade süresi doldu: etkinliğe {ev.RefundWindowHours} saatten az kaldı.", 409);
 
         ticket.Status = TicketStatus.Cancelled;
         ticket.CancelledAt = now;
         await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE TicketTiers SET Sold = Sold - 1 WHERE Id = {ticket.TierId} AND Sold > 0", ct);
-        var refund = ticket.Order.Items.First(i => i.TierId == ticket.TierId).UnitPrice;
-        audit.Log(userId, ticket.Order.User!.FullName, "ticket.refund", $"{ticket.Code} · {ticket.Order.Event.Title} · ₺{refund} iade");
+        var refund = order.Items.First(i => i.TierId == ticket.TierId).UnitPrice;
+        audit.Log(userId, order.User!.FullName, "ticket.refund", $"{ticket.Code} · {ev.Title} · ₺{refund} iade");
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return refund;
     }
 
     /// <summary>FR-10: validates a scanned/typed ticket and marks it redeemed.</summary>
     public async Task<CheckInResult> CheckInAsync(int actorId, bool isAdmin, int eventId, string input, CancellationToken ct = default)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var ev = await db.Events.AsNoTracking().FirstOrDefaultAsync(e => e.Id == eventId, ct) ?? throw new DomainException("Etkinlik bulunamadı.", 404);
         if (!isAdmin && ev.OrganizerId != actorId) throw new DomainException("Bu etkinliğin girişini yalnızca organizatörü yapabilir.", 403);
 
@@ -157,6 +192,7 @@ public class TicketingService(GiseDbContext db, IClock clock, TicketTokenService
         ticket.Status = TicketStatus.Redeemed;
         ticket.RedeemedAt = clock.Now;
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         var (checkedIn, issued) = await CheckInStatsAsync(eventId, ct);
         return new CheckInResult(ticket.Order.User!.FullName, ticket.Tier!.Name, ticket.Code, checkedIn, issued);
@@ -176,10 +212,12 @@ public class TicketingService(GiseDbContext db, IClock clock, TicketTokenService
     /// <summary>Releases holds whose 10 minutes are up. Called by <see cref="HoldCleanupService"/>.</summary>
     public async Task<int> ExpireStaleHoldsAsync(CancellationToken ct = default)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         var now = clock.Now;
         var stale = await db.Orders.Include(o => o.Items).Where(o => o.Status == OrderStatus.Pending && o.ExpiresAt <= now).ToListAsync(ct);
         foreach (var o in stale) await ReleaseAsync(o, OrderStatus.Expired, ct);
         if (stale.Count > 0) await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return stale.Count;
     }
 

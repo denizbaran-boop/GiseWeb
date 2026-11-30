@@ -42,7 +42,7 @@ public class EventQueryService(GiseDbContext db, IClock clock)
         if (terms.Length > 0)
             list = list.Where(e =>
             {
-                var hay = Text.Fold($"{e.Title} {e.Venue} {e.District} {e.Category} {e.Organizer?.OrganizationName} {e.Tags}");
+                var hay = Text.Fold($"{e.Title} {e.Artist} {e.Venue} {e.District} {e.Category} {e.Organizer?.OrganizationName} {e.Tags}");
                 return terms.All(hay.Contains);
             });
         if (f.MaxPrice is > 0) list = list.Where(e => PriceFrom(e) <= f.MaxPrice);

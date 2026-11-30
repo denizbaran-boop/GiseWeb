@@ -13,6 +13,7 @@ public class EventDetailsVm
 {
     public required Event Event { get; init; }
     public bool CanBuy { get; init; }
+    public bool ShowPurchase { get; init; }
     public string? Notice { get; init; }
     public bool IsOwner { get; init; }
     public int OwnedTickets { get; init; }
@@ -38,7 +39,8 @@ public class EventsController(GiseDbContext db, IClock clock, EventManagementSer
             _ when ev.StartsAt <= clock.Now => "Bu etkinlik sona erdi.",
             _ => null
         };
-        var owned = User.IsSignedIn()
+        var isAttendee = User.IsInRole(Roles.Attendee);
+        var owned = isAttendee
             ? await db.Tickets.CountAsync(t => t.Order!.UserId == User.Id() && t.Order.EventId == id && t.Status != TicketStatus.Cancelled, ct)
             : 0;
 
@@ -47,7 +49,7 @@ public class EventsController(GiseDbContext db, IClock clock, EventManagementSer
         var sales = isOwner ? (await events.TicketSalesAsync(null, id, ct)).SingleOrDefault() : null;
         return View(new EventDetailsVm
         {
-            Event = ev, CanBuy = notice is null, Notice = notice, IsOwner = isOwner,
+            Event = ev, ShowPurchase = !User.IsSignedIn() || isAttendee, CanBuy = notice is null, Notice = notice, IsOwner = isOwner,
             OwnedTickets = owned, Editable = isOwner && ev.StartsAt > clock.Now, Sales = sales
         });
     }

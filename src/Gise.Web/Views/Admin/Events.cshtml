@@ -6,6 +6,7 @@
 }
 <main class="page">
     <partial name="_AdminHead" />
+    <div class="table-scroll" role="region" aria-label="Etkinlik tablosu" tabindex="0">
     <table class="table">
         <thead><tr><th>Etkinlik</th><th>Organizatör</th><th>Tarih</th><th>Satış</th><th>Durum</th><th style="text-align:right">İşlem</th></tr></thead>
         <tbody>
@@ -47,5 +48,6 @@
             }
         </tbody>
     </table>
+    </div>
 </main>
 @section Scripts { <script src="~/js/admin.js" asp-append-version="true"></script> }

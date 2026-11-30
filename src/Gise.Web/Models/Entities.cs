@@ -33,8 +33,11 @@ public class User
 
 public class Event
 {
+    public const int DefaultRefundWindowHours = 48;
+
     public int Id { get; set; }
     [MaxLength(60)] public string Title { get; set; } = "";
+    [MaxLength(60)] public string? Artist { get; set; }
     [MaxLength(20)] public string Category { get; set; } = "";
     [MaxLength(2000)] public string Description { get; set; } = "";
     [MaxLength(200)] public string? Tags { get; set; }
@@ -43,6 +46,7 @@ public class Event
     [MaxLength(40)] public string City { get; set; } = "İstanbul";
     public DateTime StartsAt { get; set; }
     public DateTime DoorsAt { get; set; }
+    public int RefundWindowHours { get; set; } = DefaultRefundWindowHours;
     [MaxLength(20)] public string AgeLimit { get; set; } = "Herkes";
     [MaxLength(200)] public string CoverImage { get; set; } = "/img/covers/1.jpg";
     public EventStatus Status { get; set; } = EventStatus.Published;
@@ -51,6 +55,9 @@ public class Event
     public int OrganizerId { get; set; }
     public User? Organizer { get; set; }
     public List<TicketTier> Tiers { get; set; } = new();
+
+    public bool AllowsRefundAt(DateTime now) =>
+        StartsAt > now && (StartsAt - now).TotalHours >= RefundWindowHours;
 }
 
 public class TicketTier
@@ -88,6 +95,9 @@ public class Order
 
     public List<OrderItem> Items { get; set; } = new();
     public List<Ticket> Tickets { get; set; } = new();
+
+    public decimal Tax => Items.Sum(i => i.Quantity * i.UnitTaxKurus) / 100m;
+    public decimal Subtotal => Total - Tax;
 }
 
 public class OrderItem
@@ -99,6 +109,7 @@ public class OrderItem
     public TicketTier? Tier { get; set; }
     public int Quantity { get; set; }
     public int UnitPrice { get; set; }
+    public int UnitTaxKurus { get; set; }
 }
 
 public class Ticket

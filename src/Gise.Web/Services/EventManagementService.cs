@@ -132,6 +132,7 @@ public class EventManagementService(GiseDbContext db, IClock clock, AuditService
     public static EventFormVm ToForm(Event e) => new()
     {
         Id = e.Id, Title = e.Title, Category = e.Category, AgeLimit = e.AgeLimit, Description = e.Description, Tags = e.Tags,
+        Artist = e.Artist, RefundWindowHours = e.RefundWindowHours,
         Date = DateOnly.FromDateTime(e.StartsAt), Time = TimeOnly.FromDateTime(e.StartsAt), Doors = TimeOnly.FromDateTime(e.DoorsAt),
         Venue = e.Venue, District = e.District, CoverPreset = 0, CurrentCover = e.CoverImage, CurrentStatus = e.Status, Intent = "save",
         Tiers = e.Tiers.OrderBy(t => t.SortOrder).Select(t => new TierFormVm { Id = t.Id, Name = t.Name, Description = t.Description, Price = t.Price, Capacity = t.Capacity }).ToList()
@@ -141,6 +142,8 @@ public class EventManagementService(GiseDbContext db, IClock clock, AuditService
     {
         var start = vm.Date!.Value.ToDateTime(vm.Time!.Value);
         ev.Title = vm.Title.Trim(); ev.Category = vm.Category; ev.AgeLimit = vm.AgeLimit; ev.Description = vm.Description.Trim();
+        ev.Artist = string.IsNullOrWhiteSpace(vm.Artist) ? null : vm.Artist.Trim();
+        ev.RefundWindowHours = vm.RefundWindowHours;
         ev.Tags = string.IsNullOrWhiteSpace(vm.Tags) ? null : vm.Tags.Trim();
         ev.Venue = vm.Venue.Trim(); ev.District = vm.District.Trim(); ev.StartsAt = start;
         ev.DoorsAt = vm.Doors is { } d ? vm.Date.Value.ToDateTime(d) : start.AddMinutes(-45);

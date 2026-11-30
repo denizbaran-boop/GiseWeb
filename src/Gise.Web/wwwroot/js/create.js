@@ -92,7 +92,10 @@
     busy(btn, true, "Yazılıyor…");
     const note = $("#aiNote");
     try {
-      const r = await api("/api/organizer/copy", { method: "POST", timeout: 8000, body: { title: val("Title"), category: val("Category"), venue: val("Venue"), district: val("District") } });
+      const r = await api("/api/organizer/copy", {
+        method: "POST", timeout: 8000,
+        body: { title: val("Title"), category: val("Category"), venue: val("Venue"), district: val("District"), artist: val("Artist") }
+      });
       desc.value = r.description + "\n\n" + r.rules;
       if (!val("Tags")) $("#Tags").value = r.tags;
       setError(desc, "");

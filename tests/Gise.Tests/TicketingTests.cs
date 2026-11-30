@@ -25,7 +25,8 @@ public sealed class TestDb : IDisposable
     }
 
     public GiseDbContext Context() => new(new DbContextOptionsBuilder<GiseDbContext>().UseSqlite($"Data Source={_path};Default Timeout=30").Options);
-    public TicketingService Service(GiseDbContext db) => new(db, Clock, Tokens, new AuditService(db, Clock));
+    public TicketingService Service(GiseDbContext db) => new(db, Clock, Tokens, new AuditService(db, Clock),
+        Microsoft.Extensions.Options.Options.Create(new DemoPaymentOptions()));
 
     public (User attendee, User organizer, Event ev, TicketTier tier) Seed(int capacity = 10, int daysAhead = 10)
     {
@@ -73,6 +74,8 @@ public class TicketingTests
         var hold = await svc.HoldAsync(att.Id, ev.Id, [new HoldLine(tier.Id, 3)]);
         Assert.Equal(OrderStatus.Pending, hold.Status);
         Assert.Equal(300, hold.Total);
+        Assert.Equal(27.27m, hold.Tax);
+        Assert.Equal(272.73m, hold.Subtotal);
         Assert.Equal(3, t.Sold(tier.Id));
 
         var paid = await svc.PayAsync(att.Id, hold.Code, "4242 4242 4242 4242");
@@ -80,6 +83,11 @@ public class TicketingTests
         Assert.Equal(3, paid.Tickets.Count);
         Assert.Equal("4242", paid.CardLast4);
         Assert.Equal(3, paid.Tickets.Select(x => x.Code).Distinct().Count());
+
+        await using var retryContext = t.Context();
+        var retry = await t.Service(retryContext).PayAsync(att.Id, hold.Code, "4242424242424242");
+        Assert.Equal(paid.Tickets.Select(ticket => ticket.Code).Order(), retry.Tickets.Select(ticket => ticket.Code).Order());
+        Assert.Equal(hold.Tax, retry.Tax);
     }
 
     [Fact]
@@ -207,6 +215,29 @@ public class TicketingTests
         t.Clock.Now = t.Clock.Now.AddDays(2); // now 24h before the event
         var ex = await Assert.ThrowsAsync<DomainException>(() => svc.CancelTicketAsync(att.Id, order.Tickets[1].Id));
         Assert.Contains("48 saat", ex.Message);
+    }
+
+    [Fact]
+    public async Task Refund_uses_event_window_and_original_paid_price()
+    {
+        using var t = new TestDb();
+        var (attendee, _, ev, tier) = t.Seed(daysAhead: 2);
+        await using var db = t.Context();
+        var ticketing = t.Service(db);
+        var hold = await ticketing.HoldAsync(attendee.Id, ev.Id, [new HoldLine(tier.Id, 2)]);
+        var order = await ticketing.PayAsync(attendee.Id, hold.Code, "4242424242424242");
+        var savedEvent = await db.Events.FindAsync(ev.Id);
+        var savedTier = await db.TicketTiers.FindAsync(tier.Id);
+        savedEvent!.RefundWindowHours = 12;
+        savedTier!.Price = 180;
+        await db.SaveChangesAsync();
+
+        t.Clock.Now = ev.StartsAt.AddHours(-12);
+        Assert.Equal(100, await ticketing.CancelTicketAsync(attendee.Id, order.Tickets[0].Id));
+        t.Clock.Now = t.Clock.Now.AddMinutes(1);
+        var error = await Assert.ThrowsAsync<DomainException>(() => ticketing.CancelTicketAsync(attendee.Id, order.Tickets[1].Id));
+        Assert.Contains("12 saat", error.Message);
+        Assert.Equal(1, t.Sold(tier.Id));
     }
 
     [Fact]

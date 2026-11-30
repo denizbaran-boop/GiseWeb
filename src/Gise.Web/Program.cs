@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 
 // Hosting platforms such as Render tell the app which port to listen on.
 if (Environment.GetEnvironmentVariable("PORT") is { Length: > 0 } port)
@@ -38,6 +39,9 @@ builder.Services.AddSingleton<IClock, IstanbulClock>();
 builder.Services.AddSingleton<TicketTokenService>();
 builder.Services.AddSingleton<QrService>();
 builder.Services.AddScoped<AuditService>();
+builder.Services.AddOptions<DemoPaymentOptions>().BindConfiguration("Gise:DemoPayment")
+    .Validate(o => o.TaxRatePercent is >= 0 and <= 100, "Demo tax rate must be between 0 and 100.")
+    .ValidateOnStart();
 builder.Services.AddScoped<TicketingService>();
 builder.Services.AddScoped<EventQueryService>();
 builder.Services.AddScoped<EventManagementService>();

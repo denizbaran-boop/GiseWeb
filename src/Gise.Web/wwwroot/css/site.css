@@ -6,7 +6,7 @@
 
 /* Links styled as segmented / chip buttons */
 .chip{display:inline-flex;align-items:center;text-decoration:none}
-.seg a{display:inline-flex;align-items:center;height:36px;padding:0 16px;border-radius:999px;font-size:14px;font-weight:600;color:var(--label);text-decoration:none;transition:background-color .2s, box-shadow .2s}
+.seg a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0 16px;border-radius:999px;font-size:14px;font-weight:600;color:var(--label);text-decoration:none;transition:background-color .2s, box-shadow .2s}
 .seg a[aria-pressed="true"]{background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.1),0 2px 8px rgba(0,0,0,.06)}
 
 /* Discover tools */
@@ -17,6 +17,7 @@
 .recs .section-title{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:16px}
 
 /* Validation */
+.input:focus-visible,.ai-input input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .field-error,.field-validation-error{display:block;font-size:13px;line-height:18px;color:var(--bad);min-height:0}
 .field-error:empty{display:none}
 .input[aria-invalid="true"]{box-shadow:inset 0 0 0 2px var(--bad) !important}
@@ -81,8 +82,10 @@
 .upload input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer}
 .tier-edit{align-items:start;margin-bottom:4px}
 .tier-edit .icon-btn{margin-top:26px}
+.event-form-actions{display:flex;flex-wrap:wrap;gap:10px}
 
 /* Admin */
+.table-scroll{max-width:100%;overflow-x:auto;border-radius:var(--r-lg)}
 .stats{grid-template-columns:repeat(4,1fr)}
 .table td .caption{max-width:220px}
 .audit td{vertical-align:top}
@@ -111,10 +114,22 @@
 .status-page .eyebrow{margin:0}
 
 @media (max-width:640px){
+  .nav{position:relative;top:auto;display:grid;grid-template-columns:1fr auto;gap:4px;height:auto;padding:8px 10px;border-radius:24px}
+  .nav .tabs{grid-column:1/-1;grid-row:2;flex-wrap:wrap;border-radius:16px}
+  .nav .tabs .tab{flex:1;justify-content:center;white-space:nowrap}
+  .nav-right{grid-column:2;grid-row:1}
+  .toolbar .seg{flex-wrap:wrap}
   .discover-tools{width:100%}
   .discover-tools .search{flex:1 1 100%}
   .code-row{flex-wrap:wrap}
   .code-row .input{flex:1 1 100%}
   .pay-row{grid-template-columns:1fr 90px}
+  .stub{display:grid;grid-template-columns:78px minmax(0,1fr)}
+  .stub-art{width:auto}
+  .stub-main{padding:12px}
+  .stub-side{grid-column:1/-1;width:auto;flex-direction:row;flex-wrap:wrap;padding:8px 12px}
+  .stub-side::before,.stub .notch{display:none}
+  .my-event{display:grid;grid-template-columns:auto minmax(0,1fr)}
+  .my-event .row-actions,.my-event [data-status-pill]{grid-column:2}
 }
 .cover-label{position:absolute;left:6px;bottom:6px;font-size:11px;font-weight:700;color:#fff;background:rgba(0,0,0,.45);padding:2px 6px;border-radius:6px}

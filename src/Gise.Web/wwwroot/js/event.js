@@ -4,6 +4,7 @@
   const buy = $("#buy"); if (!buy) return;
   const eventId = +buy.dataset.eventId, signedIn = buy.dataset.signedIn === "1", canBuy = buy.dataset.canBuy === "1";
   const max = +buy.dataset.max;
+  const money = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY" });
   const qty = {};
   const tiers = () => $$(".tier[data-tier]", buy);
   let hold = null, paid = false, timer = null;
@@ -26,7 +27,6 @@
     const btn = $("#checkoutBtn");
     btn.disabled = !count || !canBuy;
     if (canBuy) btn.textContent = count ? "Bilet Al" : (max === 0 ? "Bilet sınırına ulaştın" : "Bilet Seç");
-    $("#buyErr").hidden = true;
   }
   const selection = () => Object.entries(qty).filter(([, n]) => n > 0).map(([tierId, quantity]) => ({ tierId: +tierId, quantity }));
   const showErr = msg => { const b = $("#buyErr"); b.hidden = false; $("span", b).textContent = msg; };
@@ -36,6 +36,7 @@
     if (b.dataset.act === "qty") {
       const id = b.closest(".tier").dataset.tier;
       qty[id] = Math.max(0, (qty[id] || 0) + +b.dataset.d);
+      $("#buyErr").hidden = true;
       render();
     }
     if (b.dataset.act === "checkout") startCheckout(b);
@@ -62,11 +63,12 @@
       location.href = "/giris?returnUrl=" + encodeURIComponent(`/etkinlik/${eventId}?sec=${sec}&odeme=1`);
       return;
     }
+    $("#buyErr").hidden = true;
     busy(btn, true, "Biletler ayrılıyor…");
     try {
       hold = await api("/api/orders/hold", { method: "POST", body: { eventId, lines } });
       paid = false;
-      openCheckout(lines);
+      openCheckout(lines, btn);
     } catch (err) {
       showErr(err.message);
       if (err.status === 409) refreshTiers();
@@ -79,11 +81,13 @@
     return lines.map(l => { const t = $(`.tier[data-tier="${l.tierId}"]`, buy); return `<div class="line"><span>${l.quantity} × ${esc(t.dataset.name)}</span><span>${tl(l.quantity * +t.dataset.price)}</span></div>`; }).join("");
   }
 
-  function openCheckout(lines) {
+  function openCheckout(lines, trigger) {
     const html = `${sheetHead("Siparişi onayla")}
       <div class="hold-timer" id="holdTimer" role="timer" aria-live="off">${ic("clock", "i-sm", 2)}<span>Biletlerin <b id="holdLeft" class="num">10:00</b> boyunca senin için ayrıldı.</span></div>
       <div style="display:flex;gap:14px;align-items:center;margin-bottom:12px"><img src="${esc(buy.dataset.cover)}" alt="" style="width:56px;height:70px;border-radius:12px;object-fit:cover"><div><p class="headline">${esc(buy.dataset.title)}</p><p class="footnote">${esc(buy.dataset.meta)}</p></div></div>
       <div class="list no-icons" style="background:var(--fill);padding:4px 16px;border-radius:18px">${lineRows(lines)}
+        <div class="line"><span>Ara toplam</span><span>${money.format(hold.subtotal)}</span></div>
+        <div class="line"><span>Demo vergisi</span><span>${money.format(hold.tax)}</span></div>
         <div class="line" style="border-top:1px solid var(--separator)"><span class="headline">Toplam</span><span class="headline">${tl(hold.total)}</span></div></div>
       <form id="payForm" novalidate data-error-box="#payErr">
         <p class="section-head" style="margin:20px 4px 8px">Kart bilgileri</p>
@@ -107,7 +111,7 @@
         <button class="btn btn-primary btn-large btn-block" type="submit" id="payBtn" style="margin-top:14px">${tl(hold.total)} Öde</button>
         <p class="caption" style="text-align:center;margin-top:10px">${ic("lock", "i-sm")} Kart numaran saklanmaz; yalnızca son 4 hanesi siparişte görünür.</p>
       </form>`;
-    const sheet = openSheet(html, { onClose: releaseIfUnpaid, label: "Siparişi onayla" });
+    const sheet = openSheet(html, { onClose: releaseIfUnpaid, label: "Siparişi onayla", returnFocus: trigger });
     const form = $("#payForm", sheet);
     bindValidation(form);
     // Input masks.
@@ -138,6 +142,7 @@
     sheet.innerHTML = `<div class="grabber" data-drag aria-hidden="true"></div>${sheetHead("Süre doldu")}
       <div class="empty" style="padding:24px 8px">${ic("clock")}<p class="headline">${esc(msg)}</p><p class="subhead">Ayırdığın biletler başka katılımcılara açıldı.</p>
       <button class="btn btn-primary" type="button" data-act="closeSheet">Yeniden Seç</button></div>`;
+    $(".btn[data-act='closeSheet']", sheet).focus();
     refreshTiers();
   }
 

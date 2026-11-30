@@ -11,16 +11,16 @@
       try {
         const res = await fetch(`/bilet/goster/${a.dataset.id}`, { headers: { Accept: "text/html" } });
         if (!res.ok) throw new Error(res.status === 404 ? "Bilet bulunamadı." : "Bilet yüklenemedi; tekrar dene.");
-        openSheet(sheetHead("Biletin") + await res.text(), { label: "Bilet" });
+        openSheet(sheetHead("Biletin") + await res.text(), { label: "Bilet", returnFocus: a });
       } catch (err) { toast(err.message, null, "bad"); }
       finally { busy(a, false); }
     }
 
     if (act === "cancelTicket") {
-      if (a.dataset.refundable !== "1") { toast("İade süresi doldu: etkinliğe 48 saatten az kaldı.", null, "bad"); return; }
+      if (a.dataset.refundable !== "1") { toast("Bu etkinlik için iade süresi doldu.", null, "bad"); return; }
       openSheet(`${sheetHead("Bileti iptal et")}
         <p class="subhead" style="margin-bottom:8px"><b>${esc(a.dataset.title)}</b> için bu bileti iptal etmek üzeresin.</p>
-        <p class="footnote" style="display:flex;gap:8px;margin:8px 0 22px">${ic("info", "i-sm")}<span>${esc(a.dataset.price)} kartına iade edilir. Bilet koltuğu yeniden satışa açılır; bu işlem geri alınamaz.</span></p>
+        <p class="footnote" style="display:flex;gap:8px;margin:8px 0 22px">${ic("info", "i-sm")}<span>${esc(a.dataset.price)} tutarında demo iadesi kaydedilir. Bilet kontenjanı yeniden satışa açılır.</span></p>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><button class="btn btn-gray btn-large" type="button" data-act="closeSheet">Vazgeç</button><button class="btn btn-destructive btn-large" type="button" data-act="confirmCancel" data-id="${a.dataset.id}">İptal Et</button></div>`, { label: "Bileti iptal et" });
     }
 
