@@ -1,4 +1,7 @@
+using System.Globalization;
+using System.Threading.RateLimiting;
 using Gise.Web.Data;
+using Microsoft.AspNetCore.RateLimiting;
 using Gise.Web.Infrastructure;
 using Gise.Web.Services;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -19,7 +22,9 @@ if (Environment.GetEnvironmentVariable("PORT") is { Length: > 0 } port)
 var connectionString = builder.Configuration.GetConnectionString("Gise") ?? "Data Source=gise.db";
 var dataDir = Path.GetDirectoryName(Path.GetFullPath(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(connectionString).DataSource))!;
 Directory.CreateDirectory(dataDir);
-builder.Services.AddDbContext<GiseDbContext>(o => o.UseSqlite(connectionString));
+builder.Services.AddDbContext<GiseDbContext>(o => o.UseSqlite(connectionString).AddInterceptors(new SqliteBusyTimeout()));
+if (builder.Environment.IsProduction() && (builder.Configuration["Gise:TicketSecret"]?.Length ?? 0) < 32)
+    throw new InvalidOperationException("Set Gise__TicketSecret to a random value of at least 32 characters.");
 
 // Keep cookie/anti-forgery keys next to the database so sign-ins survive a restart.
 builder.Services.AddDataProtection()
@@ -30,8 +35,12 @@ builder.Services.AddDataProtection()
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
     o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    o.KnownIPNetworks.Clear();
-    o.KnownProxies.Clear();
+    // Render supplies its own forwarding headers at the platform boundary.
+    if (Environment.GetEnvironmentVariable("RENDER") == "true")
+    {
+        o.KnownIPNetworks.Clear();
+        o.KnownProxies.Clear();
+    }
 });
 
 // ---- Domain services ---------------------------------------------------------
@@ -56,6 +65,7 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     {
         o.Cookie.Name = "gise.auth";
         o.Cookie.HttpOnly = true;
+        o.Cookie.SecurePolicy = builder.Environment.IsProduction() ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
         o.Cookie.SameSite = SameSiteMode.Lax;
         o.LoginPath = "/giris";
         o.LogoutPath = "/cikis";
@@ -69,7 +79,13 @@ builder.Services.AddAuthorization();
 // ---- MVC ---------------------------------------------------------------------
 // Keep Turkish characters readable in rendered HTML instead of &#x131; entities.
 builder.Services.AddWebEncoders(o => o.TextEncoderSettings = new System.Text.Encodings.Web.TextEncoderSettings(System.Text.Unicode.UnicodeRanges.All));
-builder.Services.AddAntiforgery(o => o.HeaderName = "X-CSRF-TOKEN");
+builder.Services.AddAntiforgery(o =>
+{
+    o.HeaderName = "X-CSRF-TOKEN";
+    if (builder.Environment.IsProduction()) o.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+});
+if (builder.Environment.IsProduction())
+    builder.Services.AddHttpsRedirection(o => o.HttpsPort = builder.Configuration.GetValue<int?>("HTTPS_PORT") ?? 443);
 builder.Services.AddControllersWithViews(o =>
 {
     o.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()); // forms and fetch() calls
@@ -97,6 +113,22 @@ builder.Services.Configure<ApiBehaviorOptions>(o => o.InvalidModelStateResponseF
     return new BadRequestObjectResult(pd) { ContentTypes = { "application/problem+json" } };
 });
 builder.Services.AddProblemDetails();
+builder.Services.AddResponseCompression(o => o.EnableForHttps = true);
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, ct) =>
+    {
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retry))
+            context.HttpContext.Response.Headers.RetryAfter = Math.Ceiling(retry.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+        if (context.HttpContext.Request.IsApi())
+            await Results.Problem(statusCode: 429, title: "Çok fazla deneme yaptın. Biraz bekleyip tekrar dene.").ExecuteAsync(context.HttpContext);
+    };
+    foreach (var (name, limit) in new[] { ("auth", 10), ("hold", 30), ("pay", 20), ("checkin", 120), ("copy", 12) })
+        options.AddPolicy(name, http => RateLimitPartition.GetFixedWindowLimiter(
+            http.User.IsSignedIn() ? $"user:{http.User.Id()}" : $"ip:{http.Connection.RemoteIpAddress}",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = limit, Window = TimeSpan.FromMinutes(1) }));
+});
 
 var app = builder.Build();
 
@@ -105,10 +137,20 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<GiseDbContext>();
     await db.Database.MigrateAsync();
-    await DbSeeder.SeedAsync(db, scope.ServiceProvider.GetRequiredService<IClock>());
+    await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
+    await DbSeeder.SeedAsync(db, scope.ServiceProvider.GetRequiredService<IClock>(),
+        scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<DemoPaymentOptions>>().Value.TaxRatePercent);
 }
 
 app.UseForwardedHeaders();
+app.Use(async (http, next) =>
+{
+    http.Response.Headers.XContentTypeOptions = "nosniff";
+    http.Response.Headers.XFrameOptions = "DENY";
+    http.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    http.Response.Headers.ContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+    await next();
+});
 
 // ---- Error handling ----------------------------------------------------------
 // Unhandled exceptions: JSON ProblemDetails for /api, friendly page for everything else.
@@ -116,6 +158,12 @@ app.UseExceptionHandler(errorApp => errorApp.Run(async http =>
 {
     var feature = http.Features.Get<IExceptionHandlerPathFeature>();
     var log = http.RequestServices.GetRequiredService<ILogger<Program>>();
+    if (feature?.Error is BadHttpRequestException { StatusCode: 413 })
+    {
+        http.Response.StatusCode = 413;
+        await http.Response.WriteAsync("İstek çok büyük. En fazla 3 MB boyutunda bir kapak görseli yükle.");
+        return;
+    }
     log.LogError(feature?.Error, "Unhandled exception on {Path}", feature?.Path);
 
     http.Response.StatusCode = StatusCodes.Status500InternalServerError;
@@ -131,16 +179,34 @@ app.UseExceptionHandler(errorApp => errorApp.Run(async http =>
     }
     http.Response.Redirect($"/durum/500?trace={Uri.EscapeDataString(http.TraceIdentifier)}");
 }));
-if (!app.Environment.IsDevelopment()) app.UseHsts();
+if (app.Environment.IsProduction())
+{
+    app.UseHsts();
+    app.UseHttpsRedirection();
+}
 
 // Empty 4xx/5xx responses: ProblemDetails for /api, a styled page for browsers.
 app.UseWhen(c => c.Request.IsApi(), a => a.UseStatusCodePages());
 app.UseWhen(c => !c.Request.IsApi(), a => a.UseStatusCodePagesWithReExecute("/durum/{0}"));
 
+// Compress public text assets without mixing dynamic form tokens into compressed responses.
+app.UseWhen(c => c.Request.Path.StartsWithSegments("/css") || c.Request.Path.StartsWithSegments("/js") ||
+    c.Request.Path.StartsWithSegments("/lib"), a => a.UseResponseCompression());
 app.UseStaticFiles();
 app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
+app.Use(async (http, next) =>
+{
+    var limit = http.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>()?.MaxRequestBodySize;
+    if (limit is not null && http.Request.ContentLength > limit)
+    {
+        http.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+        return;
+    }
+    await next();
+});
 app.MapControllers();
 
 app.Run();

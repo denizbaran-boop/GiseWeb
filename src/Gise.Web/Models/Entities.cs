@@ -9,6 +9,7 @@ public enum TicketStatus { Issued = 0, Redeemed = 1, Cancelled = 2 }
 
 public class User
 {
+    [MaxLength(500)] public string? InterestTags { get; set; }
     public int Id { get; set; }
     [MaxLength(80)] public string FullName { get; set; } = "";
     [MaxLength(20)] public string Username { get; set; } = "";
@@ -92,6 +93,8 @@ public class Order
     public DateTime? ExpiresAt { get; set; }
     public DateTime? PaidAt { get; set; }
     [MaxLength(4)] public string? CardLast4 { get; set; }
+    [MaxLength(100)] public string? InvoiceName { get; set; }
+    [MaxLength(240)] public string? InvoiceAddress { get; set; }
 
     public List<OrderItem> Items { get; set; } = new();
     public List<Ticket> Tickets { get; set; } = new();

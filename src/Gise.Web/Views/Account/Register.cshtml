@@ -29,6 +29,15 @@
     <p class="caption hint" id="userHint" aria-live="polite"></p>
     @{ var errors = ViewData.ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage).ToList(); }
     <p class="msg err" id="rgErr" role="alert" hidden="@(errors.Count == 0)">@Ui.Icon("info", "i-sm")<span>@errors.FirstOrDefault()</span></p>
+    <fieldset id="interestRow" class="interest-options" hidden="@org">
+        <legend>İlgi alanların (isteğe bağlı)</legend>
+        <div class="chips">
+            @foreach (var interest in Catalog.Interests)
+            {
+                <label class="check-row"><input type="checkbox" name="Interests" value="@interest" checked="@Model.Interests.Contains(interest)"> @interest</label>
+            }
+        </div>
+    </fieldset>
     <label class="check-row"><input type="checkbox" asp-for="AcceptTerms" data-val="true" data-val-mustbetrue="Devam etmek için koşulları kabul et."> Kullanım koşullarını ve gizlilik politikasını kabul ediyorum.</label>
     <button class="btn btn-primary btn-large btn-block" type="submit">Hesap Oluştur</button>
     <p class="footnote" style="text-align:center">Zaten hesabın var mı? <a class="link" href="/giris">Giriş Yap</a></p>

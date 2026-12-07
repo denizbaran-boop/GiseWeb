@@ -10,6 +10,10 @@
         <h1 class="title1">Biletlerin hazır</h1>
         <p class="subhead">Sipariş <span class="num">@Model.Code</span> · @Ui.Tl(Model.Total) · Visa •••• @Model.CardLast4</p>
         <p class="footnote">Ara toplam @Ui.Money(Model.Subtotal) · Demo vergisi @Ui.Money(Model.Tax) · Toplam @Ui.Money(Model.Total)</p>
+        @if (Model.InvoiceName is not null)
+        {
+            <p class="footnote">Demo fatura · @Model.InvoiceName · @Model.InvoiceAddress</p>
+        }
         <p class="footnote">@tickets.Count bilet · Her birinin ayrı QR kodu var; arkadaşlarına ayrı ayrı gösterebilirsin.</p>
     </div>
     <div class="passes">
@@ -21,7 +25,7 @@
     </div>
     <div class="no-print" style="display:flex;gap:12px;justify-content:center;margin-top:28px;flex-wrap:wrap">
         <a class="btn btn-primary btn-large" href="/profil">Biletlerime Git</a>
-        <button class="btn btn-gray btn-large" type="button" onclick="window.print()">Yazdır / PDF</button>
+        <button class="btn btn-gray btn-large" type="button" data-act="printOrder">Yazdır / PDF</button>
         <a class="btn btn-gray btn-large" href="/">Keşfet'e Dön</a>
     </div>
 </main>

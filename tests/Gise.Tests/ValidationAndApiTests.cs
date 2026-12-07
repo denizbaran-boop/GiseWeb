@@ -83,6 +83,8 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Testing");
+            builder.UseSetting("Gise:TicketSecret", "integration-test-ticket-secret");
+            builder.UseSetting("Gise:Ai:ApiKey", "");
             builder.UseSetting("ConnectionStrings:Gise", $"Data Source={_db}");
         }
         protected override void Dispose(bool disposing)

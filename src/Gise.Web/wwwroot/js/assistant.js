@@ -15,7 +15,7 @@
     EVENTS = list.map(e => {
       const tam = e.tiers.find(t => /^tam$/i.test(t.name)) || e.tiers.slice().sort((a, b) => a.price - b.price)[0];
       const ogr = e.tiers.find(t => /öğrenci|ogrenci|student/i.test(t.name)) || null;
-      return { id: e.id, title: e.title, cat: e.category, venue: e.venue, district: e.district, date: e.date, time: e.time, doors: e.doors, price: e.priceFrom, left: e.left, age: e.ageLimit, cover: e.cover, url: e.url, shortDate: e.shortDate, longDate: e.longDate, tam, ogr };
+      return { id: e.id, title: e.title, cat: e.category, venue: e.venue, district: e.district, city: e.city, date: e.date, time: e.time, doors: e.doors, price: e.priceFrom, left: e.left, age: e.ageLimit, cover: e.cover, url: e.url, shortDate: e.shortDate, longDate: e.longDate, tam, ogr };
     });
     return EVENTS;
   }
@@ -23,7 +23,9 @@
   const d = e => new Date(e.date + "T" + (e.time || "20:00"));
 
   const DIST = { "KüçükÇiftlik Park": 8, "Salon İKSV": 11, "Maximum Uniq Hall": 1, "Moda Sahnesi": 22, "Haliç Kongre Merkezi": 13, "Kadıköy Rıhtım": 20, "Zorlu PSM": 6, "Sinan Erdem Spor Salonu": 26, "Bostancı Gösteri Merkezi": 27, "Maslak Bilim Merkezi": 1, "Galata Rıhtımı": 13, "Cemal Reşit Rey": 12 };
-  const distOf = e => DIST[e.venue] ?? 15;
+  const DISTRICT = { "Sarıyer": 5, "Beşiktaş": 9, "Şişli": 10, "Kağıthane": 11, "Beyoğlu": 13,
+    "Eyüpsultan": 16, "Fatih": 18, "Üsküdar": 18, "Kadıköy": 23, "Ataşehir": 24, "Bakırköy": 28, "Maltepe": 30 };
+  const distOf = e => e.city === "İstanbul" ? (DIST[e.venue] ?? DISTRICT[e.district]) : undefined;
   const TRW = new Set("ve bir var mı mi mu mü en hangi hangileri yakın yakınımdaki yakındaki bilet bileti konser konserler bu hafta sonu ucuz öğrenci için ne nerede alalım al alayım olsun tiyatro komedi çocuk aile ay kasım aralık ocak şubat merhaba selam göster istiyorum lazım kaçta saat kapı tam olanı olan şu o cumartesi pazar yarın bugün etkinlik etkinlikler fiyat kaç yok gibi".split(" "));
   const ENW = new Set("the any is are what where near nearest nearby me show shows concert concerts ticket tickets cheap cheapest student this weekend week month jazz comedy for in i i'm im want find buy hello hi please with under one a an of to do does bring id when time door doors how much price get book".split(" "));
   function detectLang(text) {
@@ -115,7 +117,7 @@
     if (maxP) { list = list.filter(e => priceOf(e) <= maxP); notes.push(tr ? `en fazla ${tl(maxP)}` : `max ${tl(maxP)}`); }
     const near = hasW(q, "yakın", "yakınımdaki", "yakındaki", "near", "nearest", "nearby", "close", "closest", "civar");
     const cheap = hasW(q, "ucuz", "ucuzları", "cheap", "cheapest", "uygun");
-    if (near) { list.sort((a, b) => distOf(a) - distOf(b)); notes.push(tr ? "Konum: Maslak" : "near Maslak"); }
+    if (near) { list = list.filter(e => distOf(e) !== undefined).sort((a, b) => distOf(a) - distOf(b)); notes.push(tr ? "Konum: Maslak" : "near Maslak"); }
     else if (cheap) list.sort((a, b) => priceOf(a) - priceOf(b));
     else list.sort((a, b) => d(a) - d(b));
     const status = (tr ? `${EVENTS.length} etkinlik tarandı` : `Searched ${EVENTS.length} events`) + (notes.length ? " · " + notes.join(", ") : "");
@@ -136,7 +138,7 @@
   function optHTML(id, m) {
     const e = ev(id); if (!e) return "";
     const tr = m.lang !== "en", low = e.left > 0 && e.left <= 50;
-    const meta2 = `${esc(e.venue)}${m.near ? ` · ${distOf(e)} km` : ""}`;
+    const meta2 = `${esc(e.venue)}${m.near ? ` · ~${distOf(e)} km` : ""}`;
     const price = m.student && e.ogr ? (tr ? `Öğrenci ${tl(e.ogr.price)}` : `Student ${tl(e.ogr.price)}`) : (tr ? `${tl(e.price)}'den` : `from ${tl(e.price)}`);
     return `<a class="opt" href="${e.url}"><img src="${esc(e.cover)}" alt=""><div class="opt-main"><p class="opt-title">${esc(e.title)}</p><p class="opt-meta">${tr ? esc(e.shortDate) : enDate(e)}</p><p class="opt-meta">${meta2}</p></div><div class="opt-side"><span class="opt-price">${price}</span>${low ? `<span class="pill warn">${tr ? "Son" : "Last"} ${e.left}</span>` : ""}</div>${ic("chevR", "chev i-sm", 2.2)}</a>`;
   }

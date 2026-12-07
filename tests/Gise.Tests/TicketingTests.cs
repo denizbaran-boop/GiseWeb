@@ -1,3 +1,5 @@
+using System.Data.Common;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Gise.Web.Data;
 using Gise.Web.Models;
 using Gise.Web.Services;
@@ -24,7 +26,8 @@ public sealed class TestDb : IDisposable
         db.Database.Migrate();
     }
 
-    public GiseDbContext Context() => new(new DbContextOptionsBuilder<GiseDbContext>().UseSqlite($"Data Source={_path};Default Timeout=30").Options);
+    public GiseDbContext Context(params IInterceptor[] interceptors) => new(new DbContextOptionsBuilder<GiseDbContext>()
+        .UseSqlite($"Data Source={_path};Default Timeout=30").AddInterceptors(interceptors).Options);
     public TicketingService Service(GiseDbContext db) => new(db, Clock, Tokens, new AuditService(db, Clock),
         Microsoft.Extensions.Options.Options.Create(new DemoPaymentOptions()));
 
@@ -88,6 +91,53 @@ public class TicketingTests
         var retry = await t.Service(retryContext).PayAsync(att.Id, hold.Code, "4242424242424242");
         Assert.Equal(paid.Tickets.Select(ticket => ticket.Code).Order(), retry.Tickets.Select(ticket => ticket.Code).Order());
         Assert.Equal(hold.Tax, retry.Tax);
+    }
+
+    [Fact]
+    public async Task Order_and_ticket_code_collisions_retry_without_charging_inventory_twice()
+    {
+        using var fixture = new TestDb();
+        var (first, _, ev, tier) = fixture.Seed();
+        var second = fixture.NewAttendee();
+        await using var db = fixture.Context();
+        var service = fixture.Service(db);
+        var original = await service.HoldAsync(first.Id, ev.Id, [new HoldLine(tier.Id, 1)]);
+        await service.PayAsync(first.Id, original.Code, "4242424242424242");
+
+        var orderCollision = new DuplicateCodeOnce("Orders", original.Code, 1);
+        var ticketCollision = new DuplicateCodeOnce("Tickets", original.Tickets.Single().Code, 2);
+        await using var retryDb = fixture.Context(orderCollision, ticketCollision);
+        var retry = fixture.Service(retryDb);
+        var order = await retry.HoldAsync(second.Id, ev.Id, [new HoldLine(tier.Id, 2)]);
+        var paid = await retry.PayAsync(second.Id, order.Code, "4242424242424242");
+
+        Assert.True(orderCollision.Applied && ticketCollision.Applied);
+        Assert.NotEqual(original.Code, order.Code);
+        Assert.Equal(2, paid.Tickets.Select(t => t.Code).Distinct().Count());
+        Assert.Equal(3, await retryDb.Tickets.CountAsync());
+        Assert.Equal(2, await retryDb.Orders.CountAsync());
+        Assert.Equal(3, fixture.Sold(tier.Id));
+    }
+
+    private sealed class DuplicateCodeOnce(string table, string existingCode, int insertIndex) : DbCommandInterceptor
+    {
+        private int _insertCount;
+        public bool Applied { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (!Applied && command.CommandText.StartsWith($"INSERT INTO \"{table}\"", StringComparison.Ordinal) &&
+                ++_insertCount == insertIndex)
+            {
+                var code = command.Parameters.Cast<DbParameter>()
+                    .Single(p => p.Value is string value && value.Length == existingCode.Length &&
+                        (table == "Orders" ? value.StartsWith("GS-", StringComparison.Ordinal) : value[4] == '-'));
+                code.Value = existingCode;
+                Applied = true;
+            }
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     [Fact]

@@ -5,6 +5,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gise.Web.Services;
 
+public record ZoneSales(int Id, string Name, int Capacity, int Available, int Sold);
+public record EventAnalytics(int EventId, long Revenue, int Issued, int CheckedIn, int CheckInPercent, int Remaining, List<ZoneSales> Zones);
+
 public record EventTicketSales(int EventId, int Issued, int CheckedIn, long Revenue);
 
 /// <summary>
@@ -27,6 +30,24 @@ public class EventManagementService(GiseDbContext db, IClock clock, AuditService
              sales.Count(),
              sales.Count(line => line.ticket.Status == TicketStatus.Redeemed),
              sales.Sum(line => (long)line.item.UnitPrice))).ToListAsync(ct);
+
+    public async Task<EventAnalytics> AnalyticsAsync(int actorId, bool isAdmin, int id, CancellationToken ct)
+    {
+        var ev = await db.Events.AsNoTracking().Where(e => e.Id == id)
+            .Select(e => new { e.OrganizerId }).SingleOrDefaultAsync(ct)
+            ?? throw new DomainException("Etkinlik bulunamadı.", 404);
+        if (!isAdmin && ev.OrganizerId != actorId) throw new DomainException("Bu etkinlik sana ait değil.", 403);
+
+        var sales = (await TicketSalesAsync(null, id, ct)).SingleOrDefault();
+        var zones = await db.TicketTiers.AsNoTracking().Where(t => t.EventId == id).OrderBy(t => t.SortOrder)
+            .Select(t => new ZoneSales(t.Id, t.Name, t.Capacity, t.Capacity - t.Sold,
+                db.Tickets.Count(ticket => ticket.TierId == t.Id && ticket.Status != TicketStatus.Cancelled &&
+                    ticket.Order!.Status == OrderStatus.Confirmed))).ToListAsync(ct);
+        var checkedIn = sales?.CheckedIn ?? 0;
+        var issued = sales?.Issued ?? 0;
+        return new EventAnalytics(id, sales?.Revenue ?? 0, issued, checkedIn,
+            issued == 0 ? 0 : (int)Math.Round(100d * checkedIn / issued), zones.Sum(z => z.Available), zones);
+    }
 
     public async Task<Event> CreateAsync(int organizerId, EventFormVm vm, string cover, CancellationToken ct = default)
     {
@@ -134,7 +155,7 @@ public class EventManagementService(GiseDbContext db, IClock clock, AuditService
         Id = e.Id, Title = e.Title, Category = e.Category, AgeLimit = e.AgeLimit, Description = e.Description, Tags = e.Tags,
         Artist = e.Artist, RefundWindowHours = e.RefundWindowHours,
         Date = DateOnly.FromDateTime(e.StartsAt), Time = TimeOnly.FromDateTime(e.StartsAt), Doors = TimeOnly.FromDateTime(e.DoorsAt),
-        Venue = e.Venue, District = e.District, CoverPreset = 0, CurrentCover = e.CoverImage, CurrentStatus = e.Status, Intent = "save",
+        Venue = e.Venue, District = e.District, City = e.City, CoverPreset = 0, CurrentCover = e.CoverImage, CurrentStatus = e.Status, Intent = "save",
         Tiers = e.Tiers.OrderBy(t => t.SortOrder).Select(t => new TierFormVm { Id = t.Id, Name = t.Name, Description = t.Description, Price = t.Price, Capacity = t.Capacity }).ToList()
     };
 
@@ -145,7 +166,7 @@ public class EventManagementService(GiseDbContext db, IClock clock, AuditService
         ev.Artist = string.IsNullOrWhiteSpace(vm.Artist) ? null : vm.Artist.Trim();
         ev.RefundWindowHours = vm.RefundWindowHours;
         ev.Tags = string.IsNullOrWhiteSpace(vm.Tags) ? null : vm.Tags.Trim();
-        ev.Venue = vm.Venue.Trim(); ev.District = vm.District.Trim(); ev.StartsAt = start;
+        ev.Venue = vm.Venue.Trim(); ev.District = vm.District.Trim(); ev.City = vm.City.Trim(); ev.StartsAt = start;
         ev.DoorsAt = vm.Doors is { } d ? vm.Date.Value.ToDateTime(d) : start.AddMinutes(-45);
     }
 

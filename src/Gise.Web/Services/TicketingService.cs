@@ -1,6 +1,7 @@
 using Gise.Web.Data;
 using Gise.Web.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Options;
 
 namespace Gise.Web.Services;
@@ -12,6 +13,9 @@ public record CheckInResult(string AttendeeName, string TierName, string Code, i
 public class DemoPaymentOptions
 {
     public decimal TaxRatePercent { get; set; } = 10m;
+
+    public static int IncludedTaxKurus(int price, decimal rate) =>
+        (int)Math.Round(price * 100m * rate / (100m + rate), MidpointRounding.AwayFromZero);
 }
 
 /// <summary>
@@ -79,7 +83,7 @@ public class TicketingService(GiseDbContext db, IClock clock, TicketTokenService
             {
                 TierId = line.TierId, Quantity = line.Quantity, UnitPrice = price,
                 // The listed price includes demo tax. Freeze the per-ticket share at checkout.
-                UnitTaxKurus = (int)Math.Round(price * 100m * taxRate / (100m + taxRate), MidpointRounding.AwayFromZero)
+                UnitTaxKurus = DemoPaymentOptions.IncludedTaxKurus(price, taxRate)
             };
         }).ToList();
         var order = new Order
@@ -90,12 +94,12 @@ public class TicketingService(GiseDbContext db, IClock clock, TicketTokenService
         };
         order.Total = order.Items.Sum(i => i.Quantity * i.UnitPrice);
         db.Orders.Add(order);
-        await db.SaveChangesAsync(ct);
+        await SaveWithCodeRetryAsync("Orders.Code", () => order.Code = Codes.OrderCode(), ct);
         await tx.CommitAsync(ct);
         return order;
     }
 
-    public async Task<Order> PayAsync(int userId, string code, string cardNumber, CancellationToken ct = default)
+    public async Task<Order> PayAsync(int userId, string code, string cardNumber, CancellationToken ct = default, string? invoiceName = null, string? invoiceAddress = null)
     {
         var now = clock.Now;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -131,10 +135,33 @@ public class TicketingService(GiseDbContext db, IClock clock, TicketTokenService
         order.PaidAt = now;
         order.ExpiresAt = null;
         order.CardLast4 = digits[^4..];
+        order.InvoiceName = string.IsNullOrWhiteSpace(invoiceName) ? null : invoiceName.Trim();
+        order.InvoiceAddress = string.IsNullOrWhiteSpace(invoiceAddress) ? null : invoiceAddress.Trim();
         audit.Log(userId, order.User.FullName, "order.paid", $"{order.Code} · {order.Event!.Title} · {order.Tickets.Count} bilet · ₺{order.Total}");
-        await db.SaveChangesAsync(ct);
+        await SaveWithCodeRetryAsync("Tickets.Code", () =>
+        {
+            foreach (var ticket in order.Tickets) ticket.Code = Codes.TicketCode();
+        }, ct);
         await tx.CommitAsync(ct);
         return order;
+    }
+
+    private async Task SaveWithCodeRetryAsync(string column, Action regenerate, CancellationToken ct)
+    {
+        // With the transaction already open, EF restores its savepoint before retrying.
+        for (var retry = 0; ; retry++)
+        {
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return;
+            }
+            catch (DbUpdateException ex) when (retry < 2 && ex.InnerException is SqliteException
+                { SqliteExtendedErrorCode: 2067 } sqlite && sqlite.Message.Contains($"UNIQUE constraint failed: {column}", StringComparison.Ordinal))
+            {
+                regenerate();
+            }
+        }
     }
 
     public async Task CancelHoldAsync(int userId, string code, CancellationToken ct = default)

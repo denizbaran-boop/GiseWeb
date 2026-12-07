@@ -1,9 +1,10 @@
 /* Keşfet: filters call GET /api/events and re-render the grid without reloading the page. */
 (function () {
   const { $, $$, api, card, debounce, ic, esc } = G;
-  const form = $("#filters"), grid = $("#grid"), count = $("#count"), q = $("#q"), sort = $("#sort"), maxPrice = $("#maxPrice"), cat = $("#kategori");
+  const form = $("#filters"), grid = $("#grid"), count = $("#count"), q = $("#q"), sort = $("#sort"), cat = $("#kategori");
   if (!form) return;
   let seq = 0;
+  const facets = $$("[data-filter]", form);
 
   async function load() {
     const id = ++seq;
@@ -11,17 +12,17 @@
     if (q.value.trim()) params.set("q", q.value.trim());
     if (cat.value) params.set("category", cat.value);
     if (sort.value !== "date") params.set("sort", sort.value);
-    if (maxPrice.value) params.set("maxPrice", maxPrice.value);
+    facets.forEach(input => { if (input.value.trim()) params.set(input.dataset.filter, input.value.trim()); });
 
     // Keep the address bar shareable (same Turkish names the server understands).
     const pretty = new URLSearchParams();
     if (params.get("q")) pretty.set("q", params.get("q"));
     if (cat.value) pretty.set("kategori", cat.value);
     if (sort.value !== "date") pretty.set("sirala", sort.value);
-    if (maxPrice.value) pretty.set("enFazla", maxPrice.value);
+    facets.forEach(input => { if (params.has(input.dataset.filter)) pretty.set(input.name, params.get(input.dataset.filter)); });
     history.replaceState(null, "", "/" + (pretty.toString() ? "?" + pretty : ""));
 
-    const recs = $("#recs"); if (recs) recs.hidden = !!(params.get("q") || cat.value || maxPrice.value);
+    const recs = $("#recs"); if (recs) recs.hidden = !!(params.get("q") || cat.value || facets.some(input => input.value.trim()));
     grid.setAttribute("aria-busy", "true");
     try {
       const list = await api("/api/events?" + params);
@@ -40,7 +41,12 @@
   const loadSoon = debounce(load, 250);
   q.addEventListener("input", loadSoon);
   sort.addEventListener("change", load);
-  maxPrice.addEventListener("change", load);
+  facets.forEach(input => input.addEventListener(input.type === "text" || input.type === "number" ? "input" : "change", loadSoon));
+  const track = $("#recommendations");
+  $$("[data-recs]").forEach(button => button.addEventListener("click", () => {
+    const width = track.firstElementChild?.getBoundingClientRect().width ?? track.clientWidth;
+    track.scrollBy({ left: Number(button.dataset.recs) * (width + 16), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }));
   form.addEventListener("submit", e => { e.preventDefault(); load(); });
 
   document.addEventListener("click", e => {
@@ -48,15 +54,15 @@
     if (chip) {
       e.preventDefault();
       cat.value = chip.dataset.cat;
-      $$(".chip[data-cat]").forEach(c => c.setAttribute("aria-pressed", String(c === chip)));
+      $$(".chip[data-cat]").forEach(c => c.setAttribute("aria-current", String(c === chip)));
       load();
       return;
     }
     const a = e.target.closest("[data-act]"); if (!a) return;
     if (a.dataset.act === "clearFilters") {
       e.preventDefault();
-      q.value = ""; cat.value = ""; sort.value = "date"; maxPrice.value = "";
-      $$(".chip[data-cat]").forEach(c => c.setAttribute("aria-pressed", String(c.dataset.cat === "")));
+      q.value = ""; cat.value = ""; sort.value = "date"; facets.forEach(input => { input.value = ""; });
+      $$(".chip[data-cat]").forEach(c => c.setAttribute("aria-current", String(c.dataset.cat === "")));
       load();
     }
     if (a.dataset.act === "retry") load();

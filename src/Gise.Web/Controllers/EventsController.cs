@@ -18,7 +18,7 @@ public class EventDetailsVm
     public bool IsOwner { get; init; }
     public int OwnedTickets { get; init; }
     public bool Editable { get; init; }
-    public EventTicketSales? Sales { get; init; }
+    public EventAnalytics? Sales { get; init; }
 }
 
 public class EventsController(GiseDbContext db, IClock clock, EventManagementService events, IWebHostEnvironment env, ILogger<EventsController> log) : Controller
@@ -46,7 +46,7 @@ public class EventsController(GiseDbContext db, IClock clock, EventManagementSer
 
         ViewData["Title"] = ev.Title;
         ViewData["Nav"] = "kesfet";
-        var sales = isOwner ? (await events.TicketSalesAsync(null, id, ct)).SingleOrDefault() : null;
+        var sales = isOwner ? await events.AnalyticsAsync(User.Id(), User.IsInRole(Roles.Admin), id, ct) : null;
         return View(new EventDetailsVm
         {
             Event = ev, ShowPurchase = !User.IsSignedIn() || isAttendee, CanBuy = notice is null, Notice = notice, IsOwner = isOwner,

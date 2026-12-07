@@ -50,7 +50,7 @@ public static class Codes
 /// <summary>Signs ticket codes so a QR payload can't be forged by guessing codes (FR-06).</summary>
 public class TicketTokenService(IConfiguration config)
 {
-    private readonly byte[] _key = Encoding.UTF8.GetBytes(config["Gise:TicketSecret"] ?? "dev-only-secret-change-me");
+    private readonly byte[] _key = Encoding.UTF8.GetBytes(config["Gise:TicketSecret"] ?? throw new InvalidOperationException("Configure Gise:TicketSecret."));
 
     public string TokenFor(string ticketCode) => $"GISE:{ticketCode}:{Sign(ticketCode)}";
 

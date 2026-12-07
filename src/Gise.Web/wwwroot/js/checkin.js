@@ -3,7 +3,7 @@
   const { $, api, esc, ic, busy, setError } = G;
   const form = $("#checkinForm"); if (!form) return;
   const code = $("#code"), sel = $("#eventId"), result = $("#ciResult"), log = $("#ciLog");
-  let first = true, stream = null, detecting = false;
+  let first = true, stream = null, starting = false;
 
   function counter(checkedIn, issued) {
     $("#ciCount").textContent = `${checkedIn} / ${issued}`;
@@ -53,24 +53,57 @@
     if (a.dataset.act === "scan") stream ? stopCam() : startCam();
   });
 
-  // Camera scanning where the browser supports the Barcode Detection API (Chrome/Edge on Android & macOS).
-  if ("BarcodeDetector" in window && navigator.mediaDevices?.getUserMedia) $("#scanBtn").hidden = false;
+  const scanButton = $("#scanBtn"), video = $("#cam");
+  if (navigator.mediaDevices?.getUserMedia && (window.BarcodeDetector || window.jsQR)) scanButton.hidden = false;
+
   async function startCam() {
-    const video = $("#cam");
+    if (starting) return;
+    starting = true;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-      video.srcObject = stream; video.hidden = false; await video.play();
-      const detector = new BarcodeDetector({ formats: ["qr_code"] });
-      detecting = true;
+      const active = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+      stream = active;
+      video.srcObject = active;
+      video.hidden = false;
+      await video.play();
+      let native = null;
+      try { if (window.BarcodeDetector) native = new BarcodeDetector({ formats: ["qr_code"] }); } catch {}
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+
       const loop = async () => {
-        if (!detecting) return;
-        try { const codes = await detector.detect(video); if (codes.length) { stopCam(); check(codes[0].rawValue); return; } } catch { }
-        requestAnimationFrame(loop);
+        if (stream !== active) return;
+        let value;
+        if (video.readyState >= 2 && video.videoWidth) {
+          if (native) {
+            try { value = (await native.detect(video))[0]?.rawValue; }
+            catch { native = null; }
+          }
+          if (!native && context && window.jsQR) {
+            const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
+            canvas.width = Math.round(video.videoWidth * scale);
+            canvas.height = Math.round(video.videoHeight * scale);
+            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const frame = context.getImageData(0, 0, canvas.width, canvas.height);
+            value = window.jsQR(frame.data, frame.width, frame.height)?.data;
+          }
+        }
+        if (stream !== active) return;
+        if (value) { stopCam(); check(value); }
+        else setTimeout(loop, 125);
       };
       loop();
-    } catch (err) { show(false, "Kamera açılamadı", "Tarayıcıya kamera izni ver ya da kodu elle yaz."); stopCam(); }
+    } catch {
+      show(false, "Kamera açılamadı", "Tarayıcıya kamera izni ver ya da kodu elle yaz.");
+      stopCam();
+    } finally { starting = false; }
   }
-  function stopCam() { detecting = false; stream?.getTracks().forEach(t => t.stop()); stream = null; $("#cam").hidden = true; }
+  function stopCam() {
+    stream?.getTracks().forEach(track => track.stop());
+    stream = null;
+    video.srcObject = null;
+    video.hidden = true;
+  }
+  window.addEventListener("pagehide", stopCam);
 
   stats();
 })();

@@ -280,7 +280,7 @@
   /* ---------- event card (mirrors Views/Shared/_EventCard.cshtml) ---------- */
   function card(e) {
     const low = e.left > 0 && e.left <= 50;
-    return `<a class="card" href="${e.url}" aria-label="${esc(e.title)}, ${esc(e.shortDate)}, ${esc(e.venue)}">
+    return `<a class="card" href="${e.url}">
       <div class="cover"><img src="${esc(e.cover)}" alt="" loading="lazy"><div class="date-badge" aria-hidden="true"><b class="num">${e.dayNum}</b><span>${esc(e.month)}</span></div>
       <span class="cover-shade" aria-hidden="true"></span><span class="cover-cat" aria-hidden="true">${esc(e.category)}</span></div>
       <div class="card-body"><h3 class="card-title">${esc(e.title)}</h3><p class="card-meta">${esc(e.shortDate)}</p><p class="card-meta">${esc(e.venue)}, ${esc(e.district)}</p>
@@ -322,3 +322,5 @@
     const main = $("#main main, main.page"); if (main && !REDUCED()) { const sp = spring(.42, 1); main.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: sp.duration, easing: sp.easing }); }
   });
 })();
+
+document.querySelector('[data-act="printOrder"]')?.addEventListener("click", () => window.print());

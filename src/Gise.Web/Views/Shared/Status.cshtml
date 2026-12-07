@@ -6,6 +6,8 @@
         403 => ("Erişim yok", "Bu sayfayı görüntüleme yetkin yok. Farklı bir hesapla giriş yapmayı dene.", "lock"),
         401 => ("Giriş yapman gerekiyor", "Devam etmek için hesabına giriş yap.", "lock"),
         400 => ("İstek geçersiz", "Gönderilen bilgiler okunamadı. Sayfayı yenileyip tekrar dene.", "info"),
+        413 => ("Dosya çok büyük", "Daha küçük bir kapak görseli yükle.", "info"),
+        429 => ("Çok fazla istek", "Biraz bekleyip tekrar dene.", "info"),
         409 or 410 => ("İşlem tamamlanamadı", "Bu işlem şu an yapılamıyor.", "info"),
         _ => ("Bir şeyler ters gitti", "Beklenmeyen bir hata oluştu. Ekibimiz kayıtları inceleyebilir; birkaç dakika sonra tekrar dene.", "info"),
     };

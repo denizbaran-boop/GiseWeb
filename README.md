@@ -8,7 +8,7 @@ Event ticketing and AI-assisted discovery platform — **SOFT3111 Internet and W
 | Alper Erol | 23COMP1043 |
 | Emre Kendirci | 23COMP1008 |
 
-Detailed technical documentation (architecture, database design, screenshots): [`docs/Gise_Web_Project3_Documentation.pdf`](docs/Gise_Web_Project3_Documentation.pdf).
+The [Final Technical & Test Report](docs/Final_Technical_and_Test_Report.md) records the final changes, test cases and Lighthouse measurements. The [Project #3 documentation](docs/Gise_Web_Project3_Documentation.pdf) covers the original architecture and database design.
 
 ---
 
@@ -42,7 +42,16 @@ Open **http://localhost:5102**. On the first start the application creates `src/
 
 - Open the solution `GiseWeb.slnx` in Visual Studio 2022 (17.13+), JetBrains Rider or VS Code to run it from an IDE.
 - **Reset demo data:** stop the app and delete `src/Gise.Web/gise.db`.
-- **Run the tests:** `dotnet test` from the repository root.
+- **Run the .NET tests:** `dotnet test` from the repository root. Integration tests use disposable SQLite databases.
+- **Run the browser tests:** install Node.js, Google Chrome and Microsoft Edge. Run the following from the repository root. Playwright installs its Firefox and WebKit builds and starts its own loopback server with disposable data.
+
+  ```bash
+  npm ci --prefix tests/Gise.E2E
+  npm run install:browsers --prefix tests/Gise.E2E
+  npm test --prefix tests/Gise.E2E
+  ```
+
+- **Run the load test:** start Gişe Web locally, then run `node tests/Gise.E2E/load.mjs http://localhost:5102/api/events` from the repository root. The command fails if one of the 50 requests returns an error or takes at least 600 ms.
 
 ### Optional: live demo on Render
 
@@ -52,15 +61,14 @@ The repository contains a `Dockerfile` and a Render Blueprint (`render.yaml`). I
 
 | Setting (`src/Gise.Web/appsettings.json`) | Purpose | Default |
 | --- | --- | --- |
-| `ConnectionStrings:Gise` | SQLite database file | `Data Source=gise.db` |
-| `Gise:TicketSecret` | Key used to sign ticket QR codes (HMAC-SHA256) | development placeholder — change for a real deployment |
+| `ConnectionStrings:Gise` | SQLite database file | `Data Source=gise.db;Default Timeout=30` |
+| `Gise:TicketSecret` | Key used to sign ticket QR codes (HMAC-SHA256) | local demo value in Development; at least 32 characters required in Production |
 | `Gise:Ai:ApiKey` | Optional Anthropic API key for "AI ile yaz" | empty → built-in template is used |
 | `Gise:Ai:Model` | Model used when a key is set | `claude-haiku-5-5` |
 | `Gise:ShowDemoCodes` | Show sample ticket codes on the check-in page outside development (used on the demo server) | `false` |
 | `PORT` (environment variable) | Port to listen on when hosted (set by Render; the Docker image uses 8080) | — |
 
-No secrets are committed. To use a real language model, store the key outside the repository:
-`cd src/Gise.Web && dotnet user-secrets init && dotnet user-secrets set "Gise:Ai:ApiKey" "<your key>"`.
+For a live AI demo, create a key in the [Claude Console](https://platform.claude.com/) and set the `Gise__Ai__ApiKey` environment variable before starting the app. In Render, put the value in the service’s **Environment** settings. Keep the Production `Gise__TicketSecret` stable across restarts so previously issued QR codes keep working. The Render Blueprint provisions that secret when it creates the service. Camera access requires HTTPS or a loopback address and the browser’s permission.
 
 | Dependency (NuGet) | Used for |
 | --- | --- |

@@ -75,6 +75,7 @@ public class LoginVm
 
 public class RegisterVm : IValidatableObject
 {
+    public List<string> Interests { get; set; } = [];
     [Required(ErrorMessage = "Ad soyadını gir."), StringLength(80, MinimumLength = 3, ErrorMessage = "Ad soyad 3–80 karakter olmalı.")]
     public string FullName { get; set; } = "";
 
@@ -192,6 +193,9 @@ public class EventFormVm : IValidatableObject
     [Required(ErrorMessage = "İlçeyi gir."), StringLength(40, ErrorMessage = "İlçe en fazla 40 karakter.")]
     public string District { get; set; } = "";
 
+    [Required(ErrorMessage = "Şehir gir."), StringLength(40)]
+    public string City { get; set; } = "İstanbul";
+
     /// <summary>1–12 = preset cover; 0 = keep the current cover (edit only).</summary>
     [Range(0, Catalog.CoverPresets)] public int CoverPreset { get; set; } = 1;
     public IFormFile? CoverUpload { get; set; }
@@ -246,8 +250,17 @@ public class HoldRequest
     [Required, MinLength(1, ErrorMessage = "En az bir bilet seç.")] public List<HoldLineVm> Lines { get; set; } = [];
 }
 
-public class PayRequest
+public class PayRequest : IValidatableObject
 {
+    [StringLength(100)] public string? InvoiceName { get; set; }
+    [StringLength(240)] public string? InvoiceAddress { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext context)
+    {
+        if (string.IsNullOrWhiteSpace(InvoiceName) != string.IsNullOrWhiteSpace(InvoiceAddress))
+            yield return new("Demo fatura için ad ve adresi birlikte gir.", [nameof(InvoiceName), nameof(InvoiceAddress)]);
+    }
+
     [Required(ErrorMessage = "Kart üzerindeki adı gir."), StringLength(60, MinimumLength = 3, ErrorMessage = "Kart üzerindeki ad 3–60 karakter olmalı.")]
     public string CardName { get; set; } = "";
 
@@ -283,6 +296,7 @@ public class CheckInRequest
 
 public class CopyRequestVm
 {
+    [StringLength(40)] public string? City { get; set; }
     [Required(ErrorMessage = "Önce etkinlik adını yaz."), StringLength(60, MinimumLength = 3, ErrorMessage = "Önce etkinlik adını yaz (en az 3 karakter).")]
     public string Title { get; set; } = "";
     [Required] public string Category { get; set; } = "Konser";

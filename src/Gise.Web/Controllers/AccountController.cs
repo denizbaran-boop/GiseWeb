@@ -1,4 +1,5 @@
 using Gise.Web.Data;
+using Microsoft.AspNetCore.RateLimiting;
 using Gise.Web.Infrastructure;
 using Gise.Web.Models;
 using Gise.Web.Services;
@@ -20,7 +21,7 @@ public class AccountController(GiseDbContext db, IClock clock, AuditService audi
         return View(new LoginVm { ReturnUrl = returnUrl });
     }
 
-    [HttpPost("/giris")]
+    [HttpPost("/giris"), EnableRateLimiting("auth")]
     public async Task<IActionResult> Login(LoginVm vm)
     {
         if (!ModelState.IsValid) return View(vm);
@@ -53,7 +54,7 @@ public class AccountController(GiseDbContext db, IClock clock, AuditService audi
         return View(new RegisterVm { ReturnUrl = returnUrl, AccountType = tur == "organizator" ? UserRole.Organizer : UserRole.Attendee });
     }
 
-    [HttpPost("/kayit")]
+    [HttpPost("/kayit"), EnableRateLimiting("auth")]
     public async Task<IActionResult> Register(RegisterVm vm)
     {
         if (ModelState.IsValid)
@@ -70,6 +71,7 @@ public class AccountController(GiseDbContext db, IClock clock, AuditService audi
             FullName = vm.FullName.Trim(), Username = vm.Username.Trim(), Email = vm.Email.Trim(),
             PasswordHash = Passwords.Hash(vm.Password), Role = vm.AccountType,
             OrganizationName = vm.AccountType == UserRole.Organizer ? vm.OrganizationName!.Trim() : null,
+            InterestTags = vm.AccountType == UserRole.Attendee ? string.Join(" ", Catalog.Interests.Intersect(vm.Interests)) : null,
             CreatedAt = clock.Now
         };
         db.Users.Add(user);

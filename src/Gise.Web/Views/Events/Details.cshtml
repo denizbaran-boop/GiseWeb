@@ -40,12 +40,31 @@
         </div>
     }
 
+    @if (Model.Sales is { } analytics)
+    {
+        <section class="sales-analytics" data-sales-event="@e.Id" aria-labelledby="salesTitle">
+            <h2 class="title3" id="salesTitle">Satış analitiği</h2>
+            <p>Satış geliri <span data-revenue>@Ui.Tl(analytics.Revenue)</span> · Kalan kontenjan <span data-remaining>@analytics.Remaining</span></p>
+            <label><span data-checkin>Giriş oranı %@analytics.CheckInPercent (@analytics.CheckedIn / @analytics.Issued)</span>
+                <progress data-checkin-bar max="100" value="@analytics.CheckInPercent"></progress>
+            </label>
+            <ul class="zone-sales">
+                @foreach (var zone in analytics.Zones)
+                {
+                    <li data-sales-zone="@zone.Id"><label><span>@zone.Name · @zone.Sold satıldı / @zone.Capacity · @zone.Available yer açık</span>
+                        <progress max="@Math.Max(1, zone.Capacity)" value="@zone.Sold"></progress>
+                    </label></li>
+                }
+            </ul>
+        </section>
+    }
+
     <div class="@(Model.ShowPurchase ? "detail-grid" : null)">
         <div>
             <ul class="list">
                 <li class="row"><span class="row-icon" style="background:#FF3B30">@Ui.Icon("cal", "i-sm", 2)</span><div class="row-main"><p class="row-sub">Tarih</p><p class="row-title">@Ui.LongDate(e.StartsAt)</p></div></li>
                 <li class="row"><span class="row-icon" style="background:#FF9500">@Ui.Icon("clock", "i-sm", 2)</span><div class="row-main"><p class="row-sub">Saat</p><p class="row-title">@e.StartsAt.ToString("HH:mm") · Kapılar @e.DoorsAt.ToString("HH:mm")</p></div></li>
-                <li class="row"><span class="row-icon" style="background:#34C759">@Ui.Icon("pin", "i-sm", 2)</span><div class="row-main"><p class="row-sub">Mekân</p><p class="row-title">@e.Venue, @e.District</p></div>
+                <li class="row"><span class="row-icon" style="background:#34C759">@Ui.Icon("pin", "i-sm", 2)</span><div class="row-main"><p class="row-sub">Mekân</p><p class="row-title">@e.Venue, @e.District / @e.City</p></div>
                     <a class="btn btn-gray btn-sm" href="https://www.openstreetmap.org/search?query=@Uri.EscapeDataString(e.Venue + " " + e.City)" target="_blank" rel="noopener">Yol Tarifi @Ui.Icon("arrowUR", "i-sm")</a></li>
                 <li class="row"><span class="row-icon" style="background:#5E5CE6">@Ui.Icon("people", "i-sm", 2)</span><div class="row-main"><p class="row-sub">Organizatör</p><p class="row-title">@org</p></div></li>
                 @if (e.Artist is { } artist)
@@ -93,18 +112,28 @@
             {
                 <p class="footnote owned">@Ui.Icon("ticket", "i-sm") Bu etkinlik için @Model.OwnedTickets biletin var. <a class="link" href="/profil">Biletlerim</a></p>
             }
+            <div class="zone-map" role="group" aria-label="Mekân bölge şeması">
+                <p class="footnote zone-stage">Etkinlik alanı · şematik</p>
+                <div class="zone-grid">
+                    @foreach (var zone in tiers)
+                    {
+                        <button class="btn btn-gray" type="button" data-act="zone" data-zone="@zone.Id" aria-pressed="false" disabled="@(!Model.CanBuy || zone.Available == 0)">
+                            <span>@zone.Name</span><small data-zone-stock>@zone.Available yer</small>
+                        </button>
+                    }
+                </div>
+            </div>
             @foreach (var t in tiers)
             {
-                var sold = t.Available == 0;
                 <div class="tier" data-tier="@t.Id" data-name="@t.Name" data-price="@t.Price" data-available="@t.Available">
-                    <div class="tier-main"><p class="headline">@t.Name</p><p class="footnote">@if (sold) {<span class="pill neutral">Tükendi</span>} else { @(t.Description ?? (t.Available <= 20 ? $"Son {t.Available}" : "")) }</p></div>
+                    <div class="tier-main"><p class="headline">@t.Name</p><p class="footnote"><span class="pill neutral" data-sold hidden="@(t.Available > 0)">Tükendi</span><span data-tier-caption hidden="@(t.Available == 0)">@(t.Description ?? (t.Available <= 20 ? $"Son {t.Available}" : ""))</span></p></div>
                     <span class="tier-price">@Ui.Tl(t.Price)</span>
-                    @if (!sold && Model.CanBuy)
+                    @if (Model.CanBuy)
                     {
                         <div class="stepper" role="group" aria-label="@t.Name bilet adedi">
                             <button type="button" data-act="qty" data-d="-1" aria-label="@t.Name azalt" disabled>@Ui.Icon("minus", "i-sm", 2.2)</button>
                             <output aria-live="polite">0</output>
-                            <button type="button" data-act="qty" data-d="1" aria-label="@t.Name arttır">@Ui.Icon("plus", "i-sm", 2.2)</button>
+                            <button type="button" data-act="qty" data-d="1" aria-label="@t.Name arttır" disabled="@(t.Available == 0)">@Ui.Icon("plus", "i-sm", 2.2)</button>
                         </div>
                     }
                 </div>
@@ -117,4 +146,4 @@
         }
     </div>
 </main>
-@section Scripts { <script src="~/js/event.js" asp-append-version="true"></script> }
+@section Scripts { <script defer src="~/js/event.js" asp-append-version="true"></script> }

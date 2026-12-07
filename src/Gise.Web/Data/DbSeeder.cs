@@ -12,7 +12,7 @@ public static class DbSeeder
 {
     public const string DemoPassword = "Gise2026!";
 
-    public static async Task SeedAsync(GiseDbContext db, IClock clock)
+    public static async Task SeedAsync(GiseDbContext db, IClock clock, decimal taxRate = 10m)
     {
         if (await db.Users.AnyAsync()) return;
 
@@ -120,7 +120,7 @@ public static class DbSeeder
             var o = new Order
             {
                 Code = Codes.OrderCode(), User = u, Event = ev, Status = OrderStatus.Confirmed, CreatedAt = at, PaidAt = at, CardLast4 = "4417",
-                Items = { new OrderItem { TierId = t.Id, Quantity = qty, UnitPrice = t.Price } }, Total = qty * t.Price
+                Items = { new OrderItem { TierId = t.Id, Quantity = qty, UnitPrice = t.Price, UnitTaxKurus = DemoPaymentOptions.IncludedTaxKurus(t.Price, taxRate) } }, Total = qty * t.Price
             };
             for (int i = 0; i < qty; i++)
                 o.Tickets.Add(new Ticket { TierId = t.Id, Code = Codes.TicketCode(), IssuedAt = at, Status = redeemed ? TicketStatus.Redeemed : TicketStatus.Issued, RedeemedAt = redeemed ? ev.DoorsAt.AddMinutes(12) : null });

@@ -3,7 +3,7 @@
     var left = EventQueryService.Left(Model);
     var low = left > 0 && left <= 50;
 }
-<a class="card" href="/etkinlik/@Model.Id" aria-label="@Model.Title, @Ui.ShortDate(Model.StartsAt), @Model.Venue">
+<a class="card" href="/etkinlik/@Model.Id">
     <div class="cover">
         <img src="@Model.CoverImage" alt="" loading="lazy">
         <div class="date-badge" aria-hidden="true"><b class="num">@Model.StartsAt.Day</b><span>@Ui.MonthShortUpper(Model.StartsAt)</span></div>

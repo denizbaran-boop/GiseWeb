@@ -94,13 +94,13 @@
     try {
       const r = await api("/api/organizer/copy", {
         method: "POST", timeout: 8000,
-        body: { title: val("Title"), category: val("Category"), venue: val("Venue"), district: val("District"), artist: val("Artist") }
+        body: { title: val("Title"), category: val("Category"), venue: val("Venue"), district: val("District"), city: val("City"), artist: val("Artist") }
       });
       desc.value = r.description + "\n\n" + r.rules;
       if (!val("Tags")) $("#Tags").value = r.tags;
       setError(desc, "");
       note.hidden = false;
-      note.textContent = r.source === "llm" ? "Metin yapay zekâ ile oluşturuldu; yayınlamadan önce gözden geçir." : "LLM anahtarı tanımlı olmadığı için hazır şablon kullanıldı; metni düzenleyebilirsin.";
+      note.textContent = r.source === "llm" ? "Metin yapay zekâ ile oluşturuldu; yayınlamadan önce gözden geçir." : "Hazır şablon kullanıldı. Metni yayınlamadan önce düzenleyebilirsin.";
       desc.animate([{ background: "var(--accent-soft)" }, { background: "transparent" }], { duration: 900 });
       if (before.trim()) toast("Açıklama AI metniyle değiştirildi.", () => { desc.value = before; $("#Tags").value = tagsBefore; });
     } catch (err) {

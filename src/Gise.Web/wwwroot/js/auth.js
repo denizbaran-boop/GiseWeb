@@ -23,6 +23,7 @@
       $("#accountType").value = a.dataset.v;
       $$('[data-act="regType"]').forEach(b => b.setAttribute("aria-pressed", String(b === a)));
       $("#orgRow").hidden = a.dataset.v !== "Organizer";
+      $("#interestRow").hidden = a.dataset.v === "Organizer";
       if (a.dataset.v === "Organizer") $("#OrganizationName").focus();
     }
   });

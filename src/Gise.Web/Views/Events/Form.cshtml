@@ -55,6 +55,7 @@
                     </div>
                     <div class="two">
                         <div class="field"><label asp-for="Venue">Mekân</label><input class="input" asp-for="Venue" placeholder="ör. Salon İKSV" data-k="venue"><span asp-validation-for="Venue" class="field-error"></span></div>
+                        <div class="field"><label asp-for="City">Şehir</label><input class="input" asp-for="City" placeholder="ör. İstanbul"><span asp-validation-for="City" class="field-error"></span></div>
                         <div class="field"><label asp-for="District">İlçe</label><input class="input" asp-for="District" placeholder="ör. Beyoğlu" data-k="district"><span asp-validation-for="District" class="field-error"></span></div>
                     </div>
                     <div class="field" style="max-width:50%"><label asp-for="Doors">Kapı açılışı (isteğe bağlı)</label><input class="input" asp-for="Doors" type="time"><span asp-validation-for="Doors" class="field-error"></span></div>
@@ -111,4 +112,4 @@
         </div>
     </template>
 </main>
-@section Scripts { <script src="~/js/create.js" asp-append-version="true"></script> }
+@section Scripts { <script defer src="~/js/create.js" asp-append-version="true"></script> }

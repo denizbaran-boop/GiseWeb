@@ -12,7 +12,7 @@
     <link rel="icon" href="~/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="~/css/app.css" asp-append-version="true">
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true">
-    <script>try{var t=localStorage.getItem("gise-theme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+    <script src="~/js/theme.js" asp-append-version="true"></script>
 </head>
 <body class="is-auth" data-page="@ViewData["Page"]">
     <main class="auth" id="main">
@@ -27,7 +27,7 @@
     {
         <script type="application/json" id="flash">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(toast))</script>
     }
-    <script src="~/js/core.js" asp-append-version="true"></script>
-    <script src="~/js/auth.js" asp-append-version="true"></script>
+    <script defer src="~/js/core.js" asp-append-version="true"></script>
+    <script defer src="~/js/auth.js" asp-append-version="true"></script>
 </body>
 </html>

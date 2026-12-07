@@ -1,4 +1,5 @@
 using Gise.Web.Data;
+using Microsoft.AspNetCore.RateLimiting;
 using Gise.Web.Helpers;
 using Gise.Web.Infrastructure;
 using Gise.Web.Models;
@@ -21,8 +22,9 @@ public class EventsApiController(EventQueryService events, GiseDbContext db) : C
     /// <summary>FR-02 catalog search: keyword, category, price ceiling, date range, sort.</summary>
     [HttpGet]
     public async Task<IEnumerable<EventDto>> Search([FromQuery] string? q, [FromQuery] string? category, [FromQuery] string? sort,
-        [FromQuery] int? maxPrice, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken ct) =>
-        (await events.SearchAsync(new EventFilter(q, category, sort, maxPrice, from, to), ct)).Select(EventQueryService.ToDto);
+        [FromQuery] int? maxPrice, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? city,
+        [FromQuery] string? location, [FromQuery] int? minPrice, CancellationToken ct) =>
+        (await events.SearchAsync(new EventFilter(q, category, sort, maxPrice, from, to, city, location, minPrice), ct)).Select(EventQueryService.ToDto);
 
     [HttpGet("{id:int}")]
     public async Task<ActionResult<EventDto>> Get(int id, CancellationToken ct)
@@ -37,7 +39,7 @@ public class EventsApiController(EventQueryService events, GiseDbContext db) : C
 public class OrdersApiController(TicketingService ticketing, IClock clock) : ControllerBase
 {
     /// <summary>Step 1 of checkout: hold the selected seats for 10 minutes (FR-04).</summary>
-    [HttpPost("orders/hold")]
+    [HttpPost("orders/hold"), EnableRateLimiting("hold")]
     public async Task<IActionResult> Hold(HoldRequest req, CancellationToken ct)
     {
         var order = await ticketing.HoldAsync(User.Id(), req.EventId, req.Lines.Select(l => new HoldLine(l.TierId, l.Quantity)), ct);
@@ -49,10 +51,10 @@ public class OrdersApiController(TicketingService ticketing, IClock clock) : Con
     }
 
     /// <summary>Step 2: mock payment, then tickets with signed QR codes are issued (FR-05, FR-06).</summary>
-    [HttpPost("orders/{code}/pay")]
+    [HttpPost("orders/{code}/pay"), EnableRateLimiting("pay")]
     public async Task<IActionResult> Pay(string code, PayRequest req, CancellationToken ct)
     {
-        var order = await ticketing.PayAsync(User.Id(), code, req.CardNumber, ct);
+        var order = await ticketing.PayAsync(User.Id(), code, req.CardNumber, ct, req.InvoiceName, req.InvoiceAddress);
         return Ok(new { order.Code, Tickets = order.Tickets.Count, Redirect = $"/bilet/{order.Code}" });
     }
 
@@ -145,12 +147,12 @@ public class AccountApiController(GiseDbContext db, AuditService audit) : Contro
 }
 
 [ApiController, Authorize(Roles = Roles.OrganizerOrAdmin), Route("api/organizer")]
-public class OrganizerApiController(GiseDbContext db, TicketingService ticketing, CopywriterService copywriter, EventManagementService events, AuditService audit) : ControllerBase
+public class OrganizerApiController(GiseDbContext db, TicketingService ticketing, CopywriterService copywriter, EventManagementService events, AuditService audit, IClock clock) : ControllerBase
 {
     /// <summary>FR-07: "AI ile yaz" in the create-event form.</summary>
-    [HttpPost("copy")]
+    [HttpPost("copy"), EnableRateLimiting("copy")]
     public async Task<CopyResult> Copy(CopyRequestVm vm, CancellationToken ct) =>
-        await copywriter.WriteAsync(new CopyRequest(vm.Title, vm.Category, vm.Venue, vm.District, vm.Artist), ct);
+        await copywriter.WriteAsync(new CopyRequest(vm.Title, vm.Category, vm.Venue, vm.District, vm.Artist, vm.City), ct);
 
     [HttpPost("events/{id:int}/status")]
     public async Task<IActionResult> SetStatus(int id, [FromBody] StatusChange body, CancellationToken ct)
@@ -164,6 +166,9 @@ public class OrganizerApiController(GiseDbContext db, TicketingService ticketing
             nameof(EventStatus.Unpublished) => EventStatus.Unpublished,
             _ => throw new DomainException("Geçersiz durum.", 400, "status")
         };
+        if (status == EventStatus.Published && (ev.StartsAt <= clock.Now ||
+            !await db.TicketTiers.AnyAsync(t => t.EventId == ev.Id, ct)))
+            throw new DomainException("Yayınlamak için etkinlik tarihi ileri bir tarih olmalı ve en az bir bilet bölgesi bulunmalı.", 409);
         var old = ev.Status;
         ev.Status = status;
         var me = await db.Users.FindAsync([User.Id()], ct);
@@ -180,12 +185,16 @@ public class OrganizerApiController(GiseDbContext db, TicketingService ticketing
         return NoContent();
     }
 
-    [HttpPost("checkin")]
+    [HttpPost("checkin"), EnableRateLimiting("checkin")]
     public async Task<IActionResult> CheckIn(CheckInRequest req, CancellationToken ct)
     {
         var r = await ticketing.CheckInAsync(User.Id(), User.IsInRole(Roles.Admin), req.EventId, req.Code, ct);
         return Ok(r);
     }
+
+    [HttpGet("events/{id:int}/analytics")]
+    public Task<EventAnalytics> Analytics(int id, CancellationToken ct) =>
+        events.AnalyticsAsync(User.Id(), User.IsInRole(Roles.Admin), id, ct);
 
     [HttpGet("events/{id:int}/checkin-stats")]
     public async Task<IActionResult> CheckInStats(int id, CancellationToken ct)

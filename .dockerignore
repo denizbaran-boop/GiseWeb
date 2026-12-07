@@ -11,3 +11,4 @@ database/
 assets/
 *.html
 *.docx
+**/keys/

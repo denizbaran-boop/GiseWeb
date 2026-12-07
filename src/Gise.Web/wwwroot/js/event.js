@@ -1,6 +1,25 @@
 /* Etkinlik detayı: pick tiers → POST /api/orders/hold (10-minute hold) → card form → POST /api/orders/{code}/pay. */
 (function () {
   const { $, $$, api, tl, esc, ic, toast, openSheet, closeSheet, sheetHead, busy, validateForm, bindValidation, applyServerErrors, setError } = G;
+  const sales = $("[data-sales-event]");
+  if (sales) setInterval(async () => {
+    if (document.hidden) return;
+    try {
+      const data = await api(`/api/organizer/events/${sales.dataset.salesEvent}/analytics`);
+      $("[data-revenue]", sales).textContent = tl(data.revenue);
+      $("[data-remaining]", sales).textContent = data.remaining;
+      $("[data-checkin]", sales).textContent = `Giriş oranı %${data.checkInPercent} (${data.checkedIn} / ${data.issued})`;
+      $("[data-checkin-bar]", sales).value = data.checkInPercent;
+      for (const zone of data.zones) {
+        const row = $(`[data-sales-zone="${zone.id}"]`, sales);
+        if (!row) continue;
+        $("span", row).textContent = `${zone.name} · ${zone.sold} satıldı / ${zone.capacity} · ${zone.available} yer açık`;
+        const bar = $("progress", row);
+        bar.max = Math.max(1, zone.capacity);
+        bar.value = zone.sold;
+      }
+    } catch { /* Keep the last available snapshot. */ }
+  }, 20000);
   const buy = $("#buy"); if (!buy) return;
   const eventId = +buy.dataset.eventId, signedIn = buy.dataset.signedIn === "1", canBuy = buy.dataset.canBuy === "1";
   const max = +buy.dataset.max;
@@ -21,6 +40,12 @@
       const [minus, plus] = $$("button", t);
       if (minus) minus.disabled = n === 0;
       if (plus) plus.disabled = count >= max || n >= avail;
+      const zone = $(`[data-zone="${t.dataset.tier}"]`, buy);
+      if (zone) {
+        zone.setAttribute("aria-pressed", String(n > 0));
+        zone.disabled = !canBuy || avail === 0 || (count >= max && !n);
+        $("[data-zone-stock]", zone).textContent = avail ? `${avail} yer` : "Tükendi";
+      }
     }
     $("#totalLabel").textContent = count ? `${count} bilet` : "Toplam";
     $("#totalValue").textContent = tl(total);
@@ -39,6 +64,10 @@
       $("#buyErr").hidden = true;
       render();
     }
+    if (b.dataset.act === "zone") {
+      qty[b.dataset.zone] = qty[b.dataset.zone] ? 0 : 1;
+      render();
+    }
     if (b.dataset.act === "checkout") startCheckout(b);
   });
 
@@ -50,7 +79,10 @@
         const row = $(`.tier[data-tier="${t.id}"]`, buy); if (!row) continue;
         row.dataset.available = t.available;
         if ((qty[t.id] || 0) > t.available) qty[t.id] = t.available;
-        if (t.available === 0) { $(".tier-main .footnote", row).innerHTML = '<span class="pill neutral">Tükendi</span>'; $(".stepper", row)?.remove(); }
+        $("[data-sold]", row).hidden = t.available > 0;
+        const caption = $("[data-tier-caption]", row);
+        caption.hidden = t.available === 0;
+        caption.textContent = t.description || (t.available <= 20 ? `Son ${t.available}` : "");
       }
       render();
     } catch { /* keep the previous numbers */ }
@@ -106,6 +138,11 @@
           </div>
         </div>
         <ul class="pay-errors">${["cardName", "cardNumber", "expiry", "cvc"].map(n => `<li class="field-error" data-valmsg-for="${n}"></li>`).join("")}</ul>
+        <details class="invoice-fields">
+          <summary>Demo fatura bilgileri (isteğe bağlı)</summary>
+          <label for="invoiceName">Ad / unvan</label><input class="input" id="invoiceName" name="invoiceName" maxlength="100">
+          <label for="invoiceAddress">Fatura adresi</label><textarea class="input" id="invoiceAddress" name="invoiceAddress" maxlength="240"></textarea>
+        </details>
         <p class="msg err" id="payErr" hidden role="alert">${ic("info", "i-sm")}<span></span></p>
         <p class="caption test-cards">Test kartı <button type="button" class="link num" data-act="fillCard" data-v="4242 4242 4242 4242">4242 4242 4242 4242</button> · Reddedilen kart <button type="button" class="link num" data-act="fillCard" data-v="4000 0000 0000 0002">4000 0000 0000 0002</button></p>
         <button class="btn btn-primary btn-large btn-block" type="submit" id="payBtn" style="margin-top:14px">${tl(hold.total)} Öde</button>
@@ -168,7 +205,7 @@
     if (hold && !paid) {
       const code = hold.code; hold = null;
       api(`/api/orders/${code}`, { method: "DELETE", keepalive: true })
-        .then(() => toast("Rezervasyon iptal edildi; biletler serbest bırakıldı."))
+        .then(() => { toast("Rezervasyon iptal edildi; biletler serbest bırakıldı."); refreshTiers(); })
         .catch(() => { /* the server releases it automatically after 10 minutes */ });
     }
   }
@@ -185,5 +222,8 @@
     history.replaceState(null, "", location.pathname);
   }
   render();
+  if (canBuy) setInterval(() => {
+    if (!document.hidden && !hold && $("#checkoutBtn").getAttribute("aria-busy") !== "true") refreshTiers();
+  }, 20000);
   if (params.get("odeme") === "1" && signedIn && canBuy && selection().length) setTimeout(() => startCheckout($("#checkoutBtn")), 350);
 })();
