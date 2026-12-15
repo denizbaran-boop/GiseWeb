@@ -2,40 +2,55 @@
 @{
     ViewData["Page"] = "discover";
     string[] cats = ["Tümü", .. Catalog.Categories];
+    object?[] facets = [string.IsNullOrWhiteSpace(Model.Filter.Location) ? null : Model.Filter.Location, Model.Filter.From, Model.Filter.To, Model.Filter.MinPrice, Model.Filter.MaxPrice];
+    var active = facets.Count(f => f is not null);
 }
+<partial name="_PosterWall" />
+<div class="home-veil" aria-hidden="true"></div>
 <main class="page">
-    <div class="page-head">
-        <div><p class="eyebrow">Yaklaşan etkinlikler</p><h1 class="large-title">Keşfet</h1></div>
-        <form class="discover-tools" id="filters" method="get" action="/" role="search">
+    <div class="home-head">
+        <h1 class="large-title">Keşfet</h1>
+        <p class="headline">Şehrin bütün sahneleri, tek gişede.</p>
+    </div>
+
+    <section class="finder glass" aria-label="Etkinlik ara ve filtrele">
+        <form class="finder-bar" id="filters" method="get" action="/" role="search">
             <div class="search">@Ui.Icon("search")<label class="sr" for="q">Ara</label><input class="input" id="q" name="q" type="search" placeholder="Etkinlik, mekân veya organizatör ara" value="@Model.Q" maxlength="80" autocomplete="off"></div>
             <input type="hidden" name="kategori" id="kategori" value="@(Model.Category == "Tümü" ? "" : Model.Category)">
+            <label class="sr" for="sehir">Şehir</label>
+            <select class="input select-pill" id="sehir" name="sehir" data-filter="city">
+                <option value="">Tüm şehirler</option>
+                @foreach (var city in Model.Cities) { <option selected="@(Text.Fold(city) == Text.Fold(Model.Filter.City))">@city</option> }
+            </select>
             <label class="sr" for="sort">Sırala</label>
             <select class="input select-pill" id="sort" name="sirala">
                 <option value="date" selected="@(Model.Sort == "date")">Tarihe göre</option>
                 <option value="price" selected="@(Model.Sort == "price")">Fiyata göre</option>
                 <option value="popular" selected="@(Model.Sort == "popular")">En çok satan</option>
             </select>
-            <div class="discover-facets">
-                <label>Şehir<select class="input" name="sehir" data-filter="city">
-                    <option value="">Tüm şehirler</option>
-                    @foreach (var city in Model.Cities) { <option selected="@(Text.Fold(city) == Text.Fold(Model.Filter.City))">@city</option> }
-                </select></label>
-                <label>Mekân / ilçe<input class="input" name="konum" data-filter="location" value="@Model.Filter.Location" maxlength="80"></label>
-                <label>Başlangıç<input class="input" type="date" name="baslangic" data-filter="from" value="@Model.Filter.From?.ToString("yyyy-MM-dd")"></label>
-                <label>Bitiş<input class="input" type="date" name="bitis" data-filter="to" value="@Model.Filter.To?.ToString("yyyy-MM-dd")"></label>
-                <label>En az (₺)<input class="input" type="number" min="0" name="enAz" data-filter="minPrice" value="@Model.Filter.MinPrice"></label>
-                <label>En fazla (₺)<input class="input" type="number" min="0" name="enFazla" data-filter="maxPrice" value="@Model.Filter.MaxPrice"></label>
-            </div>
+            <details class="filter-menu" id="filterMenu">
+                <summary class="btn btn-gray">@Ui.Icon("sliders")<span>Filtreler</span><span class="filter-count num" id="filterCount" hidden="@(active == 0)">@active</span></summary>
+                <div class="filter-pop">
+                    <div class="filter-pop-head"><h2 class="headline">Filtreler</h2><button class="link" type="button" data-act="clearFacets">Sıfırla</button></div>
+                    <label class="field"><span class="label">Mekân veya ilçe</span><input class="input" type="text" name="konum" data-filter="location" value="@Model.Filter.Location" maxlength="80" placeholder="Örn. Kadıköy"></label>
+                    <div class="two">
+                        <label class="field"><span class="label">Başlangıç</span><input class="input" type="date" name="baslangic" data-filter="from" value="@Model.Filter.From?.ToString("yyyy-MM-dd")"></label>
+                        <label class="field"><span class="label">Bitiş</span><input class="input" type="date" name="bitis" data-filter="to" value="@Model.Filter.To?.ToString("yyyy-MM-dd")"></label>
+                        <label class="field"><span class="label">En az (₺)</span><input class="input" type="number" inputmode="numeric" min="0" name="enAz" data-filter="minPrice" value="@Model.Filter.MinPrice"></label>
+                        <label class="field"><span class="label">En fazla (₺)</span><input class="input" type="number" inputmode="numeric" min="0" name="enFazla" data-filter="maxPrice" value="@Model.Filter.MaxPrice"></label>
+                    </div>
+                </div>
+            </details>
             <noscript><button class="btn btn-gray" type="submit">Ara</button></noscript>
         </form>
-    </div>
 
-    <div class="chips" role="group" aria-label="Kategori" style="margin-bottom:28px">
-        @foreach (var c in cats)
-        {
-            <a class="chip" asp-controller="Home" asp-action="Index" asp-route-kategori="@(c == "Tümü" ? null : c)" asp-route-q="@Model.Q" asp-route-sehir="@Model.Filter.City" asp-route-konum="@Model.Filter.Location" asp-route-baslangic="@Model.Filter.From?.ToString("yyyy-MM-dd")" asp-route-bitis="@Model.Filter.To?.ToString("yyyy-MM-dd")" asp-route-enAz="@Model.Filter.MinPrice" asp-route-enFazla="@Model.Filter.MaxPrice" asp-route-sirala="@Model.Sort" data-cat="@(c == "Tümü" ? "" : c)" aria-current="@(Model.Category == c ? "true" : "false")">@c</a>
-        }
-    </div>
+        <div class="chips" role="group" aria-label="Kategori">
+            @foreach (var c in cats)
+            {
+                <a class="chip" asp-controller="Home" asp-action="Index" asp-route-kategori="@(c == "Tümü" ? null : c)" asp-route-q="@Model.Q" asp-route-sehir="@Model.Filter.City" asp-route-konum="@Model.Filter.Location" asp-route-baslangic="@Model.Filter.From?.ToString("yyyy-MM-dd")" asp-route-bitis="@Model.Filter.To?.ToString("yyyy-MM-dd")" asp-route-enAz="@Model.Filter.MinPrice" asp-route-enFazla="@Model.Filter.MaxPrice" asp-route-sirala="@Model.Sort" data-cat="@(c == "Tümü" ? "" : c)" aria-current="@(Model.Category == c ? "true" : "false")">@c</a>
+            }
+        </div>
+    </section>
 
     @if (Model.Recommended.Count > 0)
     {

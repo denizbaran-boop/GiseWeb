@@ -5,9 +5,12 @@
   if (!form) return;
   let seq = 0;
   const facets = $$("[data-filter]", form);
+  const menu = $("#filterMenu"), badge = $("#filterCount"), menuFacets = $$("[data-filter]", menu);
 
   async function load() {
     const id = ++seq;
+    const active = menuFacets.filter(input => input.value.trim()).length;
+    badge.textContent = active; badge.hidden = !active;
     const params = new URLSearchParams();
     if (q.value.trim()) params.set("q", q.value.trim());
     if (cat.value) params.set("category", cat.value);
@@ -43,11 +46,17 @@
   sort.addEventListener("change", load);
   facets.forEach(input => input.addEventListener(input.type === "text" || input.type === "number" ? "input" : "change", loadSoon));
   const track = $("#recommendations");
+  if (track) { // arrows only when there is something to scroll to
+    const controls = $(".recs-controls");
+    new ResizeObserver(() => { controls.hidden = track.scrollWidth <= track.clientWidth + 1; }).observe(track);
+  }
   $$("[data-recs]").forEach(button => button.addEventListener("click", () => {
     const width = track.firstElementChild?.getBoundingClientRect().width ?? track.clientWidth;
-    track.scrollBy({ left: Number(button.dataset.recs) * (width + 16), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    track.scrollBy({ left: Number(button.dataset.recs) * (width + 24), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }));
-  form.addEventListener("submit", e => { e.preventDefault(); load(); });
+  form.addEventListener("submit", e => { e.preventDefault(); menu.open = false; load(); });
+  document.addEventListener("pointerdown", e => { if (menu.open && !menu.contains(e.target)) menu.open = false; });
+  menu.addEventListener("keydown", e => { if (e.key === "Escape" && menu.open) { menu.open = false; $("summary", menu).focus(); } });
 
   document.addEventListener("click", e => {
     const chip = e.target.closest(".chip[data-cat]");
@@ -65,6 +74,7 @@
       $$(".chip[data-cat]").forEach(c => c.setAttribute("aria-current", String(c.dataset.cat === "")));
       load();
     }
+    if (a.dataset.act === "clearFacets") { menuFacets.forEach(input => { input.value = ""; }); load(); }
     if (a.dataset.act === "retry") load();
   });
 })();

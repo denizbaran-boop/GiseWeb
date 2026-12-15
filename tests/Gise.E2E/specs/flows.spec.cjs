@@ -19,6 +19,7 @@ for (const width of [375, 1440, 2560]) {
     const event = list[0];
     await page.getByLabel('Şehir').selectOption(event.city);
     await page.locator('#q').fill(event.title);
+    await page.locator('#filterMenu summary').click();
     await page.locator('[name=baslangic]').fill(event.date);
     await page.locator('[name=bitis]').fill(event.date);
     await expect(page.locator('#count')).toHaveText('1 etkinlik');

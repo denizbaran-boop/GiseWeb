@@ -44,6 +44,7 @@ public static class Ui
     public static readonly Dictionary<string, string> Paths = new()
     {
         ["search"] = "<circle cx=\"10.5\" cy=\"10.5\" r=\"6.5\"/><path d=\"m15.5 15.5 4.5 4.5\"/>",
+        ["sliders"] = "<path d=\"M4 8h9M19 8h1M4 16h1M11 16h9\"/><circle cx=\"16\" cy=\"8\" r=\"2.6\"/><circle cx=\"8\" cy=\"16\" r=\"2.6\"/>",
         ["compass"] = "<circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"m15.5 8.5-2 5-5 2 2-5z\"/>",
         ["person"] = "<circle cx=\"12\" cy=\"8.5\" r=\"3.8\"/><path d=\"M4.8 20c.9-3.6 3.8-5.6 7.2-5.6s6.3 2 7.2 5.6\"/>",
         ["plus"] = "<path d=\"M12 5v14M5 12h14\"/>",

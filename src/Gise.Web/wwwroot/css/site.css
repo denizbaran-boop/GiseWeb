@@ -9,12 +9,43 @@
 .seg a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0 16px;border-radius:999px;font-size:14px;font-weight:600;color:var(--label);text-decoration:none;transition:background-color .2s, box-shadow .2s}
 .seg a[aria-pressed="true"]{background:var(--surface);box-shadow:0 1px 3px rgba(0,0,0,.1),0 2px 8px rgba(0,0,0,.06)}
 
-/* Discover tools */
-.discover-tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+/* Keşfet: poster wall behind the page, search and filters on one glass panel */
+body[data-page="discover"]{position:relative}
+body[data-page="discover"] .edge{background:none}
+body[data-page="discover"] .nav{background:var(--glass-strong)}
+/* top:-14px covers the nav margin that collapses out of body; ::before keeps the gaps between posters black in light mode */
+.home-veil,body[data-page="discover"]::before{position:absolute;inset:-14px 0 0;pointer-events:none}
+body[data-page="discover"]::before{content:"";z-index:-3;background:linear-gradient(#000 200px,transparent 440px)}
+.home-veil{z-index:-1;background:linear-gradient(rgba(0,0,0,.45) 200px,transparent 420px),linear-gradient(transparent 200px,color-mix(in srgb,var(--bg) 85%,transparent) 420px)}
+.home-head{padding:36px 4px 24px;color:#fff;text-shadow:0 1px 16px rgba(0,0,0,.35)}
+.home-head .large-title{font-size:48px;line-height:54px;letter-spacing:-.03em}
+.home-head .headline{margin-top:4px}
+.finder{position:relative;z-index:5;display:grid;gap:14px;padding:14px;margin-bottom:36px;border-radius:var(--r-xl);background:var(--glass-strong)}
+.finder-bar{display:flex;gap:10px;align-items:center}
+.finder .search{flex:1 1 260px;width:auto;min-width:0}
+.finder .chip{background:var(--fill);box-shadow:none}
+.finder .chip:hover{background:var(--fill-2)}
+.finder .chip[aria-current="true"]{background:var(--label)}
+.finder:has(.filter-menu[open]){z-index:90}
+.filter-menu{position:relative}
+.filter-menu summary{list-style:none;font-size:15px;padding:0 16px}
+.filter-menu summary::-webkit-details-marker{display:none}
+.filter-count{min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--accent-fill);color:#fff;font-size:12px;line-height:20px;text-align:center}
+.filter-count[hidden]{display:none}
+.filter-pop{position:absolute;top:calc(100% + 10px);right:0;width:360px;display:grid;gap:16px;padding:12px 18px 18px;border-radius:24px;background:var(--surface);border:1px solid var(--separator);box-shadow:0 18px 50px rgba(0,0,0,.28)}
+.filter-pop-head{display:flex;align-items:center;justify-content:space-between}
+.filter-pop .two{gap:14px}
+.filter-pop .field,.filter-pop .input{min-width:0}
+@media (prefers-reduced-transparency:reduce),(prefers-contrast:more){
+  body[data-page="discover"] .auth-bg,body[data-page="discover"]::before,.home-veil{display:none}
+  .home-head{color:var(--label);text-shadow:none}
+  .finder,body[data-page="discover"] .nav{background:var(--surface)}
+}
 .select-pill{width:auto;height:44px;border-radius:999px;font-weight:600;font-size:15px;padding-right:34px}
 .result-count{margin:-12px 2px 14px}
 #grid[aria-busy="true"]{opacity:.55;transition:opacity .2s}
-.recs .section-title{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.recs{margin-bottom:44px}
+.recs .section-title{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
 
 /* Validation */
 .input:focus-visible,.ai-input input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -119,8 +150,20 @@
   .nav .tabs .tab{flex:1;justify-content:center;white-space:nowrap}
   .nav-right{grid-column:2;grid-row:1}
   .toolbar .seg{flex-wrap:wrap}
-  .discover-tools{width:100%}
-  .discover-tools .search{flex:1 1 100%}
+  .auth-bg{grid-template-columns:repeat(3,1fr)}
+  .home-head{padding-top:20px}
+  .home-head .large-title{font-size:38px;line-height:44px}
+  .finder-bar{flex-wrap:wrap;position:relative}
+  .finder .search{flex:1 1 100%}
+  .finder-bar{gap:8px}
+  .finder .select-pill{flex:1 1 0;min-width:0;padding:0 26px 0 12px;font-size:14px;background-position:right 10px center;text-overflow:ellipsis}
+  .filter-menu{position:static;flex:none}
+  .filter-menu summary{position:relative;width:44px;padding:0}
+  .filter-menu summary>span:nth-child(2){position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .filter-count{position:absolute;top:-5px;right:-5px}
+  .filter-pop{left:0;right:0;width:auto}
+  .finder .chips{flex-wrap:nowrap;overflow-x:auto;margin:0 -14px;padding:0 14px;scrollbar-width:none}
+  .finder .chip{flex:none}
   .code-row{flex-wrap:wrap}
   .code-row .input{flex:1 1 100%}
   .pay-row{grid-template-columns:1fr 90px}

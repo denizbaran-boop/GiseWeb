@@ -427,14 +427,12 @@ body.sheet-open #app{transform:scale(.965);filter:brightness(.92);border-radius:
 @media (prefers-reduced-motion: reduce){.typing span{animation:none;opacity:.6}}
 @media (max-width:760px){.nav .tabs .tab{padding:0 10px}.nav .brand span{display:none}.nav-right .btn-gray{display:none}}
 
-.discover-facets{flex:1 1 100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:12px}
-.discover-facets label{display:grid;gap:4px;font-size:.875rem}
-.discover-facets .input{width:100%;min-width:0}
 .interest-options{padding:10px;border:1px solid var(--line,#8e8e93);border-radius:12px;margin:12px 0}
 .interest-options .chips{white-space:normal;flex-wrap:wrap}
 .interest-options .check-row{min-height:44px;margin:0}
 .recs-controls{display:flex;gap:8px}
-.recs-track{display:grid;grid-auto-flow:column;grid-auto-columns:clamp(230px,32%,360px);gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 12px}
+.recs-controls[hidden]{display:none}
+.recs-track{display:grid;grid-auto-flow:column;grid-auto-columns:max(230px,calc((100% - 72px)/4));gap:24px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 12px}
 .recs-track>*{scroll-snap-align:start;min-width:0}
 
 .zone-map{margin:12px 0;padding:12px;border:1px solid var(--line,#8e8e93);border-radius:12px}

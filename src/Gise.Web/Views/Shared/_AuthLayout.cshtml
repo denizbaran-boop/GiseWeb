@@ -1,7 +1,4 @@
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Xsrf
-@{
-    int[] ids = [3, 1, 5, 7, 2, 12, 6, 9, 4, 10, 11, 8, 1, 7, 3, 12, 5, 2, 10, 4, 9, 6, 8, 11];
-}
 <!DOCTYPE html>
 <html lang="tr">
 <head>
@@ -16,8 +13,7 @@
 </head>
 <body class="is-auth" data-page="@ViewData["Page"]">
     <main class="auth" id="main">
-        <div class="auth-bg" aria-hidden="true">@foreach (var i in ids)
-            {<img src="/img/covers/@(i).jpg" alt="">}</div>
+        <partial name="_PosterWall" />
         <div class="auth-dim" aria-hidden="true"></div>
         <div class="auth-theme"><button type="button" class="theme-btn glass" data-act="toggleTheme" aria-label="Koyu moda geç">@Ui.Icon("moon", "", 2)</button></div>
         @RenderBody()
