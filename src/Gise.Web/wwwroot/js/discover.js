@@ -17,6 +17,21 @@
     if (sort.value !== "date") params.set("sort", sort.value);
     facets.forEach(input => { if (input.value.trim()) params.set(input.dataset.filter, input.value.trim()); });
 
+    let problem = "";
+    if (params.get("from") && params.get("to") && params.get("from") > params.get("to"))
+      problem = "Başlangıç tarihi bitiş tarihinden sonra olamaz.";
+    if (params.has("minPrice") && params.has("maxPrice") && +params.get("minPrice") > +params.get("maxPrice"))
+      problem = "En düşük fiyat en yüksek fiyatı aşamaz.";
+    if (menuFacets.some(input => !input.validity.valid)) problem = "Tarihleri kontrol et ve fiyatları pozitif tam sayı veya sıfır olarak gir.";
+    $("#filterError").textContent = problem;
+    $("#filterError").hidden = !problem;
+    if (problem) {
+      grid.setAttribute("aria-busy", "false");
+      count.textContent = "Filtreleri kontrol et";
+      grid.replaceChildren();
+      return;
+    }
+
     // Keep the address bar shareable (same Turkish names the server understands).
     const pretty = new URLSearchParams();
     if (params.get("q")) pretty.set("q", params.get("q"));
@@ -25,6 +40,7 @@
     facets.forEach(input => { if (params.has(input.dataset.filter)) pretty.set(input.name, params.get(input.dataset.filter)); });
     history.replaceState(null, "", "/" + (pretty.toString() ? "?" + pretty : ""));
 
+    const featured = $("#featured"); if (featured) featured.hidden = !!(params.get("q") || cat.value || facets.some(input => input.value.trim()));
     const recs = $("#recs"); if (recs) recs.hidden = !!(params.get("q") || cat.value || facets.some(input => input.value.trim()));
     grid.setAttribute("aria-busy", "true");
     try {

@@ -1,6 +1,9 @@
 @model EventDetailsVm
 @{
     var e = Model.Event;
+    var map = e.Latitude is double lat && e.Longitude is double lon
+        ? FormattableString.Invariant($"https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=17/{lat}/{lon}")
+        : "https://www.openstreetmap.org/search?query=" + Uri.EscapeDataString(e.Venue + " " + e.City);
     ViewData["Page"] = "event";
     var tiers = e.Tiers.OrderBy(t => t.SortOrder).ToList();
     var left = EventQueryService.Left(e);
@@ -26,7 +29,7 @@
     @if (Model.IsOwner)
     {
         <div class="owner-bar">
-            <span class="footnote">@Ui.Icon("chart", "i-sm") @Ui.Num(Model.Sales?.Issued ?? 0) / @Ui.Num(EventQueryService.Capacity(e)) bilet satıldı · @Ui.Tl(Model.Sales?.Revenue ?? 0) ciro</span>
+            <span class="footnote">@Ui.Icon("chart", "i-sm") <span data-sales-total>@Ui.Num(Model.Sales?.Issued ?? 0) / @Ui.Num(EventQueryService.Capacity(e)) bilet satıldı · @Ui.Tl(Model.Sales?.Revenue ?? 0) ciro</span></span>
             <div class="row-actions">
                 @if (Model.Editable)
                 {
@@ -65,7 +68,7 @@
                 <li class="row"><span class="row-icon" style="background:#FF3B30">@Ui.Icon("cal", "i-sm", 2)</span><div class="row-main"><p class="row-sub">Tarih</p><p class="row-title">@Ui.LongDate(e.StartsAt)</p></div></li>
                 <li class="row"><span class="row-icon" style="background:#FF9500">@Ui.Icon("clock", "i-sm", 2)</span><div class="row-main"><p class="row-sub">Saat</p><p class="row-title">@e.StartsAt.ToString("HH:mm") · Kapılar @e.DoorsAt.ToString("HH:mm")</p></div></li>
                 <li class="row"><span class="row-icon" style="background:#34C759">@Ui.Icon("pin", "i-sm", 2)</span><div class="row-main"><p class="row-sub">Mekân</p><p class="row-title">@e.Venue, @e.District / @e.City</p></div>
-                    <a class="btn btn-gray btn-sm" href="https://www.openstreetmap.org/search?query=@Uri.EscapeDataString(e.Venue + " " + e.City)" target="_blank" rel="noopener">Yol Tarifi @Ui.Icon("arrowUR", "i-sm")</a></li>
+                    <a class="btn btn-gray btn-sm" href="@map" target="_blank" rel="noopener">Yol Tarifi @Ui.Icon("arrowUR", "i-sm")</a></li>
                 <li class="row"><span class="row-icon" style="background:#5E5CE6">@Ui.Icon("people", "i-sm", 2)</span><div class="row-main"><p class="row-sub">Organizatör</p><p class="row-title">@org</p></div></li>
                 @if (e.Artist is { } artist)
                 {
@@ -145,5 +148,11 @@
         </aside>
         }
     </div>
+    @if (User.IsInRole(Roles.Attendee) && Model.CanBuy)
+    {
+        <form method="post" asp-action="Report" asp-route-id="@e.Id">
+            <button class="btn btn-gray btn-sm" disabled="@e.Flagged">@(e.Flagged ? "İncelemeye gönderildi" : "Etkinliği bildir")</button>
+        </form>
+    }
 </main>
 @section Scripts { <script defer src="~/js/event.js" asp-append-version="true"></script> }

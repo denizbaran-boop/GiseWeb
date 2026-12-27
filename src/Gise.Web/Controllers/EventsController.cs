@@ -54,6 +54,21 @@ public class EventsController(GiseDbContext db, IClock clock, EventManagementSer
         });
     }
 
+    [Authorize(Roles = Roles.Attendee), HttpPost("/etkinlik/{id:int}/bildir")]
+    public async Task<IActionResult> Report(int id, [FromServices] AuditService audit, CancellationToken ct)
+    {
+        var ev = await db.Events.SingleOrDefaultAsync(e => e.Id == id && e.Status == EventStatus.Published, ct);
+        if (ev is null) return NotFound();
+        if (!ev.Flagged)
+        {
+            ev.Flagged = true;
+            audit.Log(User.Id(), User.Identity!.Name ?? "Katılımcı", "event.report", $"#{id} {ev.Title}");
+            await db.SaveChangesAsync(ct);
+        }
+        TempData["Toast"] = "Etkinlik inceleme için yönetime bildirildi.";
+        return Redirect($"/etkinlik/{id}");
+    }
+
     [Authorize(Roles = Roles.Organizer), HttpGet("/etkinlik/yeni")]
     public async Task<IActionResult> Create()
     {
@@ -109,6 +124,9 @@ public class EventsController(GiseDbContext db, IClock clock, EventManagementSer
     /// <summary>Drops empty tier rows and saves an uploaded cover; returns the cover path or null.</summary>
     private async Task<string?> PrepareAsync(EventFormVm vm, CancellationToken ct)
     {
+        var settings = await db.Settings.AsNoTracking().SingleOrDefaultAsync(ct) ?? new PlatformSettings();
+        if (!settings.Names().Contains(vm.Category))
+            ModelState.AddModelError(nameof(vm.Category), "Listeden bir kategori seç.");
         vm.Tiers = vm.Tiers.Where(t => t.Id is > 0 || !string.IsNullOrWhiteSpace(t.Name) || t.Price is not null || t.Capacity is not null).ToList();
         if (vm.Tiers.Count == 0) ModelState.AddModelError(nameof(vm.Tiers), "En az bir bilet türü için ad, fiyat ve kontenjan gir.");
         if (!ModelState.IsValid || vm.CoverUpload is not { Length: > 0 } file) return null;
@@ -125,6 +143,7 @@ public class EventsController(GiseDbContext db, IClock clock, EventManagementSer
 
     private async Task SetFormViewData(bool edit = false)
     {
+        ViewData["Categories"] = (await db.Settings.FindAsync(1) ?? new PlatformSettings()).Names();
         var me = await db.Users.FindAsync(User.Id());
         ViewData["Title"] = edit ? "Etkinliği Düzenle" : "Yeni Etkinlik";
         ViewData["Nav"] = edit ? "profil" : "olustur";

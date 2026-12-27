@@ -20,14 +20,29 @@ public sealed class TestDb : IDisposable
     public FakeClock Clock { get; } = new();
     public TicketTokenService Tokens { get; } = new(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Gise:TicketSecret"] = "test-secret" }).Build());
 
+    private readonly string? pg = Environment.GetEnvironmentVariable("GISE_TEST_POSTGRES");
+    private readonly string schema = "test_" + Guid.NewGuid().ToString("N");
+
     public TestDb()
     {
         using var db = Context();
-        db.Database.Migrate();
+        if (string.IsNullOrEmpty(pg)) db.Database.Migrate();
+        else
+        {
+            // Only the internally generated GUID above contributes to this identifier.
+            var create = "CREATE SCHEMA " + schema;
+            db.Database.ExecuteSqlRaw(create);
+            db.Database.ExecuteSqlRaw(db.Database.GenerateCreateScript());
+        }
     }
 
-    public GiseDbContext Context(params IInterceptor[] interceptors) => new(new DbContextOptionsBuilder<GiseDbContext>()
-        .UseSqlite($"Data Source={_path};Default Timeout=30").AddInterceptors(interceptors).Options);
+    public GiseDbContext Context(params IInterceptor[] interceptors)
+    {
+        var builder = new DbContextOptionsBuilder<GiseDbContext>();
+        if (string.IsNullOrEmpty(pg)) builder.UseSqlite($"Data Source={_path};Default Timeout=30");
+        else builder.UseNpgsql(new Npgsql.NpgsqlConnectionStringBuilder(pg) { SearchPath = schema, Pooling = false }.ConnectionString);
+        return new(builder.AddInterceptors(interceptors).Options);
+    }
     public TicketingService Service(GiseDbContext db) => new(db, Clock, Tokens, new AuditService(db, Clock),
         Microsoft.Extensions.Options.Options.Create(new DemoPaymentOptions()));
 
@@ -59,6 +74,13 @@ public sealed class TestDb : IDisposable
 
     public void Dispose()
     {
+        if (!string.IsNullOrEmpty(pg))
+        {
+            using var db = Context();
+            var drop = "DROP SCHEMA " + schema + " CASCADE";
+            db.Database.ExecuteSqlRaw(drop);
+            return;
+        }
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         foreach (var f in new[] { _path, _path + "-wal", _path + "-shm" }) if (File.Exists(f)) File.Delete(f);
     }

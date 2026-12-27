@@ -57,6 +57,9 @@ namespace Gise.Web.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("AdminBlocked")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("AgeLimit")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -96,6 +99,15 @@ namespace Gise.Web.Data.Migrations
 
                     b.Property<DateTime>("DoorsAt")
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("Flagged")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double?>("Latitude")
+                        .HasColumnType("REAL");
+
+                    b.Property<double?>("Longitude")
+                        .HasColumnType("REAL");
 
                     b.Property<int>("OrganizerId")
                         .HasColumnType("INTEGER");
@@ -222,6 +234,27 @@ namespace Gise.Web.Data.Migrations
                     b.HasIndex("TierId");
 
                     b.ToTable("OrderItems");
+                });
+
+            modelBuilder.Entity("Gise.Web.Models.PlatformSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Categories")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("FeaturedEventId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("TaxPercent")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Settings");
                 });
 
             modelBuilder.Entity("Gise.Web.Models.Ticket", b =>

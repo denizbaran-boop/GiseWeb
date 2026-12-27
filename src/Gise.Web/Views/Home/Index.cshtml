@@ -1,7 +1,8 @@
 @model DiscoverVm
 @{
     ViewData["Page"] = "discover";
-    string[] cats = ["Tümü", .. Catalog.Categories];
+    var settings = (PlatformSettings)ViewData["Settings"]!;
+    string[] cats = ["Tümü", .. settings.Names()];
     object?[] facets = [string.IsNullOrWhiteSpace(Model.Filter.Location) ? null : Model.Filter.Location, Model.Filter.From, Model.Filter.To, Model.Filter.MinPrice, Model.Filter.MaxPrice];
     var active = facets.Count(f => f is not null);
 }
@@ -13,6 +14,15 @@
         <p class="headline">Şehrin bütün sahneleri, tek gişede.</p>
     </div>
 
+    @if (Model.Events.FirstOrDefault(e => e.Id == settings.FeaturedEventId) is Event featured)
+    {
+        <a class="spotlight" id="featured" href="/etkinlik/@featured.Id">
+            <img src="@featured.CoverImage" alt="@featured.Title afişi">
+            <div><span class="eyebrow">Öne çıkan etkinlik</span><h2 class="title2">@featured.Title</h2>
+            <span>@Ui.LongDate(featured.StartsAt) · @featured.Venue</span></div>
+            @Ui.Icon("arrowUR")
+        </a>
+    }
     <section class="finder glass" aria-label="Etkinlik ara ve filtrele">
         <form class="finder-bar" id="filters" method="get" action="/" role="search">
             <div class="search">@Ui.Icon("search")<label class="sr" for="q">Ara</label><input class="input" id="q" name="q" type="search" placeholder="Etkinlik, mekân veya organizatör ara" value="@Model.Q" maxlength="80" autocomplete="off"></div>
@@ -66,6 +76,7 @@
     }
 
     <h2 class="sr">Etkinlik sonuçları</h2>
+    <p hidden="@(ViewData["FilterError"] is null)" class="msg err" id="filterError" role="alert">@ViewData["FilterError"]</p>
     <p class="footnote result-count" id="count" aria-live="polite">@Model.Events.Count etkinlik</p>
     <div class="grid" id="grid" aria-busy="false">
         @if (Model.Events.Count == 0)

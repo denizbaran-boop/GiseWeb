@@ -23,8 +23,12 @@ public class EventsApiController(EventQueryService events, GiseDbContext db) : C
     [HttpGet]
     public async Task<IEnumerable<EventDto>> Search([FromQuery] string? q, [FromQuery] string? category, [FromQuery] string? sort,
         [FromQuery] int? maxPrice, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? city,
-        [FromQuery] string? location, [FromQuery] int? minPrice, CancellationToken ct) =>
-        (await events.SearchAsync(new EventFilter(q, category, sort, maxPrice, from, to, city, location, minPrice), ct)).Select(EventQueryService.ToDto);
+        [FromQuery] string? location, [FromQuery] int? minPrice, CancellationToken ct)
+    {
+        if (from > to || minPrice > maxPrice || minPrice < 0 || maxPrice < 0)
+            throw new DomainException("Tarih ve fiyat aralıklarını kontrol et.", 400);
+        return (await events.SearchAsync(new EventFilter(q, category, sort, maxPrice, from, to, city, location, minPrice), ct)).Select(EventQueryService.ToDto);
+    }
 
     [HttpGet("{id:int}")]
     public async Task<ActionResult<EventDto>> Get(int id, CancellationToken ct)
@@ -42,6 +46,7 @@ public class OrdersApiController(TicketingService ticketing, IClock clock) : Con
     [HttpPost("orders/hold"), EnableRateLimiting("hold")]
     public async Task<IActionResult> Hold(HoldRequest req, CancellationToken ct)
     {
+        if (req.Lines.Any(l => l is null)) throw new DomainException("Geçersiz bilet seçimi.", 400, "lines");
         var order = await ticketing.HoldAsync(User.Id(), req.EventId, req.Lines.Select(l => new HoldLine(l.TierId, l.Quantity)), ct);
         return Ok(new
         {
@@ -149,14 +154,16 @@ public class AccountApiController(GiseDbContext db, AuditService audit) : Contro
 [ApiController, Authorize(Roles = Roles.OrganizerOrAdmin), Route("api/organizer")]
 public class OrganizerApiController(GiseDbContext db, TicketingService ticketing, CopywriterService copywriter, EventManagementService events, AuditService audit, IClock clock) : ControllerBase
 {
-    /// <summary>FR-07: "AI ile yaz" in the create-event form.</summary>
+    /// <summary>FR-07: "AI ile Doldur" in the create-event form.</summary>
     [HttpPost("copy"), EnableRateLimiting("copy")]
     public async Task<CopyResult> Copy(CopyRequestVm vm, CancellationToken ct) =>
-        await copywriter.WriteAsync(new CopyRequest(vm.Title, vm.Category, vm.Venue, vm.District, vm.Artist, vm.City), ct);
+        await copywriter.WriteAsync(new CopyRequest(vm.Title ?? vm.Artist!, vm.Category, vm.Venue, vm.District, vm.Artist, vm.City), ct);
 
     [HttpPost("events/{id:int}/status")]
     public async Task<IActionResult> SetStatus(int id, [FromBody] StatusChange body, CancellationToken ct)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.LockEventAsync(id, ct);
         var ev = await db.Events.FindAsync([id], ct) ?? throw new DomainException("Etkinlik bulunamadı.", 404);
         var isAdmin = User.IsInRole(Roles.Admin);
         if (!isAdmin && ev.OrganizerId != User.Id()) throw new DomainException("Bu etkinlik sana ait değil.", 403);
@@ -169,11 +176,19 @@ public class OrganizerApiController(GiseDbContext db, TicketingService ticketing
         if (status == EventStatus.Published && (ev.StartsAt <= clock.Now ||
             !await db.TicketTiers.AnyAsync(t => t.EventId == ev.Id, ct)))
             throw new DomainException("Yayınlamak için etkinlik tarihi ileri bir tarih olmalı ve en az bir bilet bölgesi bulunmalı.", 409);
+        if (ev.AdminBlocked && !isAdmin && status == EventStatus.Published)
+            throw new DomainException("Yeniden yayın için yönetici onayı gerekiyor.", 403);
+        if (isAdmin)
+        {
+            ev.AdminBlocked = status == EventStatus.Unpublished;
+            ev.Flagged = false;
+        }
         var old = ev.Status;
         ev.Status = status;
         var me = await db.Users.FindAsync([User.Id()], ct);
         audit.Log(me!.Id, me.FullName, status == EventStatus.Published ? "event.publish" : "event.unpublish", $"#{ev.Id} {ev.Title}{(isAdmin && ev.OrganizerId != me.Id ? " (admin)" : "")}");
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return Ok(new { Status = ev.Status.ToString(), Previous = old.ToString() });
     }
 

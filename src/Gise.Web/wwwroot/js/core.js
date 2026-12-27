@@ -281,7 +281,7 @@
   function card(e) {
     const low = e.left > 0 && e.left <= 50;
     return `<a class="card" href="${e.url}">
-      <div class="cover"><img src="${esc(e.cover)}" alt="" loading="lazy"><div class="date-badge" aria-hidden="true"><b class="num">${e.dayNum}</b><span>${esc(e.month)}</span></div>
+      <div class="cover"><img src="${esc(e.cover)}" alt="${esc(e.title)} afişi" loading="lazy"><div class="date-badge" aria-hidden="true"><b class="num">${e.dayNum}</b><span>${esc(e.month)}</span></div>
       <span class="cover-shade" aria-hidden="true"></span><span class="cover-cat" aria-hidden="true">${esc(e.category)}</span></div>
       <div class="card-body"><h3 class="card-title">${esc(e.title)}</h3><p class="card-meta">${esc(e.shortDate)}</p><p class="card-meta">${esc(e.venue)}, ${esc(e.district)}</p>
       <div class="card-foot"><span class="price num">${tl(e.priceFrom)}<small>'den başlayan</small></span>${e.left === 0 ? '<span class="pill neutral">Tükendi</span>' : low ? `<span class="pill warn"><span class="dot"></span>Son ${e.left} bilet</span>` : ""}</div></div></a>`;

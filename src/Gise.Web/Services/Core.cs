@@ -54,11 +54,25 @@ public class TicketTokenService(IConfiguration config)
 
     public string TokenFor(string ticketCode) => $"GISE:{ticketCode}:{Sign(ticketCode)}";
 
+    // Printed PDFs keep their original signature. Screen passes rotate every minute.
+    public string ScreenToken(string code, DateTimeOffset? at = null)
+    {
+        var minute = (at ?? DateTimeOffset.UtcNow).ToUnixTimeSeconds() / 60;
+        return TokenFor($"{code}:{minute}");
+    }
+
     /// <summary>Accepts a full QR token or a bare ticket code typed at the door. Returns the ticket code, or null if the signature is wrong.</summary>
     public string? Parse(string input)
     {
         input = input.Trim().ToUpperInvariant();
         var parts = input.Split(':');
+        if (parts.Length == 4 && parts[0] == "GISE" && long.TryParse(parts[2], out var minute))
+        {
+            var current = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60;
+            if (minute < current - 1 || minute > current) return null;
+            return CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(Sign($"{parts[1]}:{parts[2]}")),
+                Encoding.ASCII.GetBytes(parts[3])) ? parts[1] : null;
+        }
         if (parts.Length == 3 && parts[0] == "GISE")
             return CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(Sign(parts[1])), Encoding.ASCII.GetBytes(parts[2])) ? parts[1] : null;
         var bare = input.Replace(" ", "");

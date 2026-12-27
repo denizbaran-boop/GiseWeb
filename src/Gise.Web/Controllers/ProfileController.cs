@@ -79,6 +79,7 @@ public class ProfileController(GiseDbContext db, IClock clock, EventManagementSe
 }
 
 [Authorize(Roles = Roles.Attendee)]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class TicketsController(GiseDbContext db, TicketTokenService tokens, QrService qr) : Controller
 {
     /// <summary>Order confirmation page shown after payment.</summary>
@@ -92,7 +93,7 @@ public class TicketsController(GiseDbContext db, TicketTokenService tokens, QrSe
 
         ViewData["Title"] = "Biletlerin hazır";
         ViewData["Nav"] = "profil";
-        ViewData["Qr"] = order.Tickets.ToDictionary(t => t.Id, t => qr.Svg(tokens.TokenFor(t.Code)));
+        ViewData["Qr"] = order.Tickets.ToDictionary(t => t.Id, t => qr.Svg(tokens.ScreenToken(t.Code)));
         return View(order);
     }
 
@@ -102,7 +103,7 @@ public class TicketsController(GiseDbContext db, TicketTokenService tokens, QrSe
     {
         var t = await FindOwnTicketAsync(id, ct);
         if (t is null) return NotFound();
-        return PartialView("_Pass", new PassVm(t, t.Order!, t.Order!.Event!, qr.Svg(tokens.TokenFor(t.Code))));
+        return PartialView("_Pass", new PassVm(t, t.Order!, t.Order!.Event!, qr.Svg(tokens.ScreenToken(t.Code))));
     }
 
     [HttpGet("/bilet/{id:int}/pdf")]

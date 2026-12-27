@@ -5,7 +5,7 @@
 }
 <a class="card" href="/etkinlik/@Model.Id">
     <div class="cover">
-        <img src="@Model.CoverImage" alt="" loading="lazy">
+        <img src="@Model.CoverImage" alt="@Model.Title afişi" loading="lazy">
         <div class="date-badge" aria-hidden="true"><b class="num">@Model.StartsAt.Day</b><span>@Ui.MonthShortUpper(Model.StartsAt)</span></div>
         <span class="cover-shade" aria-hidden="true"></span><span class="cover-cat" aria-hidden="true">@Model.Category</span>
     </div>

@@ -16,11 +16,12 @@
                 var cap = e.Tiers.Sum(t => t.Capacity);
                 var past = e.StartsAt <= now;
                 <tr data-event="@e.Id">
-                    <td><div class="who"><img src="@e.CoverImage" alt="" style="width:40px;height:50px;border-radius:8px;object-fit:cover"><div><a class="link" style="font-weight:600" href="/etkinlik/@e.Id">@e.Title</a><div class="footnote">@e.Category · @e.Venue</div></div></div></td>
+                    <td><div class="who"><img src="@e.CoverImage" alt="@e.Title afişi" style="width:40px;height:50px;border-radius:8px;object-fit:cover"><div><a class="link" style="font-weight:600" href="/etkinlik/@e.Id">@e.Title</a><div class="footnote">@e.Category · @e.Venue</div></div></div></td>
                     <td class="footnote" style="font-size:15px">@(e.Organizer?.OrganizationName ?? e.Organizer?.FullName)</td>
                     <td class="num">@e.StartsAt.ToString("dd.MM.yyyy")</td>
                     <td class="num">@Ui.Num(sold) / @Ui.Num(cap)</td>
                     <td data-status-pill>
+                        @if (e.Flagged) { <span class="pill warn">Bildirildi</span> }
                         @if (past) { <span class="pill neutral">Sona erdi</span> }
                         else if (e.Status == EventStatus.Published) { <span class="pill ok"><span class="dot"></span>Yayında</span> }
                         else if (e.Status == EventStatus.Draft) { <span class="pill warn">Taslak</span> }
@@ -29,6 +30,10 @@
                     <td style="text-align:right" data-actions>
                         @if (!past && e.Status == EventStatus.Published)
                         {
+                            @if (e.Flagged)
+                            {
+                                <button class="btn btn-gray btn-sm" data-approve data-act="setStatus" data-id="@e.Id" data-v="Published">Onayla</button>
+                            }
                             <button class="btn btn-ban btn-sm" data-act="setStatus" data-id="@e.Id" data-v="Unpublished">Yayından Kaldır</button>
                         }
                         else if (!past && e.Status == EventStatus.Unpublished)

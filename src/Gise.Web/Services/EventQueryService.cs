@@ -7,9 +7,9 @@ namespace Gise.Web.Services;
 
 public static class Catalog
 {
-    public static readonly string[] Categories = ["Konser", "Tiyatro", "Komedi", "Klasik", "Festival", "Spor", "Atölye", "Konferans", "Aile"];
+    public static readonly string[] Categories = ["Konser", "Tiyatro", "Komedi", "Klasik", "Festival", "Spor", "Atölye", "Konferans", "Aile", "Rock"];
     public static readonly string[] AgeLimits = ["Herkes", "+7", "+12", "+16", "+18"];
-    public static readonly string[] Interests = [.. Categories, "CanlıMüzik", "Akustik", "Caz", "Rock", "Pop", "Elektronik", "StandUp", "AçıkHava", "Teknoloji", "Çocuk"];
+    public static readonly string[] Interests = [.. Categories, "CanlıMüzik", "Akustik", "Caz", "Pop", "Elektronik", "StandUp", "AçıkHava", "Teknoloji", "Çocuk"];
     public const int CoverPresets = 12;
 }
 
@@ -32,7 +32,7 @@ public class EventQueryService(GiseDbContext db, IClock clock)
     public async Task<List<Event>> SearchAsync(EventFilter f, CancellationToken ct = default)
     {
         var q = Live();
-        if (!string.IsNullOrWhiteSpace(f.Category) && Catalog.Categories.Contains(f.Category)) q = q.Where(e => e.Category == f.Category);
+        if (!string.IsNullOrWhiteSpace(f.Category) && f.Category != "Tümü") q = q.Where(e => e.Category == f.Category);
         if (f.From is { } from) q = q.Where(e => e.StartsAt >= from.ToDateTime(TimeOnly.MinValue));
         if (f.To is { } to) q = q.Where(e => e.StartsAt <= to.ToDateTime(TimeOnly.MaxValue));
 

@@ -37,6 +37,8 @@ public class TicketingService(GiseDbContext db, IClock clock, TicketTokenService
         if (user.IsBanned(now)) throw new DomainException("Hesabın askıya alındığı için bilet alamazsın.", 403);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.LockEventAsync(eventId, ct);
+        now = clock.Now;
         var ev = await db.Events.Include(e => e.Tiers).AsNoTracking().FirstOrDefaultAsync(e => e.Id == eventId, ct)
                  ?? throw new DomainException("Etkinlik bulunamadı.", 404);
         if (ev.Status != EventStatus.Published) throw new DomainException("Bu etkinlik şu an satışta değil.", 409);
@@ -56,6 +58,8 @@ public class TicketingService(GiseDbContext db, IClock clock, TicketTokenService
                 : $"Kişi başı en fazla {MaxPerUserPerEvent} bilet alınabilir; bu etkinlik için zaten {owned} biletin var.", 409, "lines");
 
         // An unpaid hold for the same event is replaced by the new selection.
+        if (db.Database.IsNpgsql())
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM orders WHERE userid={userId} AND eventid={eventId} AND status=0 FOR UPDATE", ct);
         var previous = await db.Orders.Include(o => o.Items)
             .Where(o => o.UserId == userId && o.EventId == eventId && o.Status == OrderStatus.Pending).ToListAsync(ct);
         foreach (var p in previous) await ReleaseAsync(p, OrderStatus.Cancelled, ct);
@@ -75,7 +79,7 @@ public class TicketingService(GiseDbContext db, IClock clock, TicketTokenService
             }
         }
 
-        var taxRate = paymentOptions.Value.TaxRatePercent;
+        var taxRate = await db.Settings.Select(s => s.TaxPercent).SingleOrDefaultAsync(ct) ?? paymentOptions.Value.TaxRatePercent;
         var items = lines.Select(line =>
         {
             var price = ev.Tiers.First(tier => tier.Id == line.TierId).Price;
@@ -103,6 +107,8 @@ public class TicketingService(GiseDbContext db, IClock clock, TicketTokenService
     {
         var now = clock.Now;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockOrderAsync(userId, code, ct);
+        now = clock.Now;
         var order = await db.Orders.Include(o => o.Items).Include(o => o.User).Include(o => o.Event)
             .FirstOrDefaultAsync(o => o.Code == code && o.UserId == userId, ct)
             ?? throw new DomainException("Sipariş bulunamadı.", 404);
@@ -114,6 +120,13 @@ public class TicketingService(GiseDbContext db, IClock clock, TicketTokenService
             return order;
         }
         if (order.Status != OrderStatus.Pending) throw new DomainException("Bu rezervasyon artık geçerli değil; biletleri yeniden seç.", 410);
+        if (order.Event!.Status != EventStatus.Published || order.Event.StartsAt <= now)
+        {
+            await ReleaseAsync(order, OrderStatus.Cancelled, ct);
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            throw new DomainException("Satış kapandı. Rezervasyon kaldırıldı, ödeme alınmadı.", 410);
+        }
         if (order.ExpiresAt <= now)
         {
             await ReleaseAsync(order, OrderStatus.Expired, ct);
@@ -156,17 +169,26 @@ public class TicketingService(GiseDbContext db, IClock clock, TicketTokenService
                 await db.SaveChangesAsync(ct);
                 return;
             }
-            catch (DbUpdateException ex) when (retry < 2 && ex.InnerException is SqliteException
-                { SqliteExtendedErrorCode: 2067 } sqlite && sqlite.Message.Contains($"UNIQUE constraint failed: {column}", StringComparison.Ordinal))
+            catch (DbUpdateException ex) when (retry < 2 && (ex.InnerException is SqliteException
+                { SqliteExtendedErrorCode: 2067 } sqlite && sqlite.Message.Contains($"UNIQUE constraint failed: {column}", StringComparison.Ordinal)
+                || ex.InnerException is Npgsql.PostgresException { SqlState: "23505" } pg &&
+                    pg.ConstraintName?.EndsWith("_code", StringComparison.OrdinalIgnoreCase) == true))
             {
                 regenerate();
             }
         }
     }
 
+    private async Task LockOrderAsync(int userId, string code, CancellationToken ct)
+    {
+        if (db.Database.IsNpgsql())
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM orders WHERE code={code} AND userid={userId} FOR UPDATE", ct);
+    }
+
     public async Task CancelHoldAsync(int userId, string code, CancellationToken ct = default)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockOrderAsync(userId, code, ct);
         var order = await db.Orders.Include(o => o.Items).FirstOrDefaultAsync(o => o.Code == code && o.UserId == userId, ct);
         if (order is null || order.Status != OrderStatus.Pending) return;
         await ReleaseAsync(order, OrderStatus.Cancelled, ct);
@@ -179,6 +201,8 @@ public class TicketingService(GiseDbContext db, IClock clock, TicketTokenService
     {
         var now = clock.Now;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (db.Database.IsNpgsql())
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM tickets WHERE id={ticketId} FOR UPDATE", ct);
         var ticket = await db.Tickets.Include(t => t.Order).ThenInclude(o => o!.Event).Include(t => t.Order).ThenInclude(o => o!.Items).Include(t => t.Order).ThenInclude(o => o!.User)
             .FirstOrDefaultAsync(t => t.Id == ticketId && t.Order!.UserId == userId, ct)
             ?? throw new DomainException("Bilet bulunamadı.", 404);
@@ -209,6 +233,8 @@ public class TicketingService(GiseDbContext db, IClock clock, TicketTokenService
         if (!isAdmin && ev.OrganizerId != actorId) throw new DomainException("Bu etkinliğin girişini yalnızca organizatörü yapabilir.", 403);
 
         var code = tokens.Parse(input) ?? throw new DomainException("Kod okunamadı veya QR imzası geçersiz.", 400, "code");
+        if (db.Database.IsNpgsql())
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM tickets WHERE code={code} FOR UPDATE", ct);
         var ticket = await db.Tickets.Include(t => t.Tier).Include(t => t.Order).ThenInclude(o => o!.User).Include(t => t.Order).ThenInclude(o => o!.Event)
             .FirstOrDefaultAsync(t => t.Code == code, ct) ?? throw new DomainException($"{code} koduyla bir bilet bulunamadı.", 404, "code");
 
@@ -228,8 +254,8 @@ public class TicketingService(GiseDbContext db, IClock clock, TicketTokenService
     public async Task<(int CheckedIn, int Issued)> CheckInStatsAsync(int eventId, CancellationToken ct = default)
     {
         var row = await db.Database.SqlQuery<CheckInCounts>($"""
-            SELECT COALESCE(SUM(CASE WHEN t.Status = {(int)TicketStatus.Redeemed} THEN 1 ELSE 0 END), 0) AS CheckedIn,
-                   COUNT(t.Id) AS Issued
+            SELECT COALESCE(SUM(CASE WHEN t.Status = {(int)TicketStatus.Redeemed} THEN 1 ELSE 0 END), 0) AS "CheckedIn",
+                   COUNT(t.Id) AS "Issued"
             FROM Tickets t JOIN Orders o ON o.Id = t.OrderId
             WHERE o.EventId = {eventId} AND t.Status <> {(int)TicketStatus.Cancelled}
             """).SingleAsync(ct);
@@ -241,6 +267,8 @@ public class TicketingService(GiseDbContext db, IClock clock, TicketTokenService
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var now = clock.Now;
+        if (db.Database.IsNpgsql())
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM orders WHERE status=0 AND expiresat <= {now} ORDER BY id FOR UPDATE", ct);
         var stale = await db.Orders.Include(o => o.Items).Where(o => o.Status == OrderStatus.Pending && o.ExpiresAt <= now).ToListAsync(ct);
         foreach (var o in stale) await ReleaseAsync(o, OrderStatus.Expired, ct);
         if (stale.Count > 0) await db.SaveChangesAsync(ct);

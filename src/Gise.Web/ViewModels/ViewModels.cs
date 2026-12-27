@@ -163,6 +163,14 @@ public class EventFormVm : IValidatableObject
     public bool IsEdit => Id is > 0;
     /// <summary>Cover of the event being edited (shown as the "keep current" option).</summary>
     public string? CurrentCover { get; set; }
+    public string? Latitude { get; set; }
+    public string? Longitude { get; set; }
+
+    public static double? Coordinate(string? input, int limit) =>
+        double.TryParse(input?.Trim().Replace(',', '.'), System.Globalization.NumberStyles.AllowLeadingSign |
+            System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var value)
+            && Math.Abs(value) <= limit ? value : null;
+
     public EventStatus? CurrentStatus { get; set; }
 
     [Required(ErrorMessage = "Etkinlik adını gir."), StringLength(60, MinimumLength = 3, ErrorMessage = "Etkinlik adı 3–60 karakter olmalı.")]
@@ -210,7 +218,11 @@ public class EventFormVm : IValidatableObject
 
     public IEnumerable<ValidationResult> Validate(ValidationContext ctx)
     {
-        if (!Catalog.Categories.Contains(Category)) yield return new("Listeden bir kategori seç.", [nameof(Category)]);
+        if ((!string.IsNullOrWhiteSpace(Latitude) || !string.IsNullOrWhiteSpace(Longitude)) &&
+            (Coordinate(Latitude, 90) is null || Coordinate(Longitude, 180) is null))
+            yield return new("Enlem −90 ile 90, boylam −180 ile 180 arasında olmalı. İki alanı birlikte doldur.", [nameof(Latitude)]);
+        if (Tiers.Where(t => t.Id > 0).GroupBy(t => t.Id).Any(g => g.Count() > 1))
+            yield return new("Aynı bilet türü iki kez gönderilemez.", [nameof(Tiers)]);
         if (!Catalog.AgeLimits.Contains(AgeLimit)) yield return new("Listeden bir yaş sınırı seç.", [nameof(AgeLimit)]);
         if (CoverPreset == 0 && !IsEdit && CoverUpload is null) yield return new("Bir kapak görseli seç.", [nameof(CoverUpload)]);
 
@@ -294,11 +306,15 @@ public class CheckInRequest
     [Required(ErrorMessage = "Bilet kodunu gir ya da QR okut."), StringLength(80)] public string Code { get; set; } = "";
 }
 
-public class CopyRequestVm
+public class CopyRequestVm : IValidatableObject
 {
     [StringLength(40)] public string? City { get; set; }
-    [Required(ErrorMessage = "Önce etkinlik adını yaz."), StringLength(60, MinimumLength = 3, ErrorMessage = "Önce etkinlik adını yaz (en az 3 karakter).")]
-    public string Title { get; set; } = "";
+    [StringLength(60)] public string? Title { get; set; }
+    public IEnumerable<ValidationResult> Validate(ValidationContext context)
+    {
+        if ((Title?.Trim().Length ?? 0) < 3 && (string.IsNullOrWhiteSpace(Artist) || string.IsNullOrWhiteSpace(Venue)))
+            yield return new("Etkinlik adını veya sanatçı ve mekânı birlikte gir.", [nameof(Title)]);
+    }
     [Required] public string Category { get; set; } = "Konser";
     [StringLength(80)] public string? Venue { get; set; }
     [StringLength(40)] public string? District { get; set; }

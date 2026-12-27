@@ -12,3 +12,8 @@ assets/
 *.html
 *.docx
 **/keys/
+
+.env
+.env.*
+**/.env
+**/.env.*

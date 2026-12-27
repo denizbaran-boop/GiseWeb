@@ -5,6 +5,15 @@ namespace Gise.Web.Data;
 
 public class GiseDbContext(DbContextOptions<GiseDbContext> options) : DbContext(options)
 {
+    public DbSet<PlatformSettings> Settings => Set<PlatformSettings>();
+
+    // Serialize changes to the same event, leaving unrelated sales independent on PostgreSQL.
+    public async Task LockEventAsync(int id, CancellationToken ct)
+    {
+        if (Database.IsNpgsql())
+            await Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM events WHERE id = {id} FOR UPDATE", ct);
+    }
+
     public DbSet<User> Users => Set<User>();
     public DbSet<Event> Events => Set<Event>();
     public DbSet<TicketTier> TicketTiers => Set<TicketTier>();
@@ -17,8 +26,8 @@ public class GiseDbContext(DbContextOptions<GiseDbContext> options) : DbContext(
     {
         b.Entity<User>(e =>
         {
-            e.Property(u => u.Username).UseCollation("NOCASE");
-            e.Property(u => u.Email).UseCollation("NOCASE");
+            if (!Database.IsNpgsql()) e.Property(u => u.Username).UseCollation("NOCASE");
+            if (!Database.IsNpgsql()) e.Property(u => u.Email).UseCollation("NOCASE");
             e.HasIndex(u => u.Username).IsUnique();
             e.HasIndex(u => u.Email).IsUnique();
         });
@@ -59,5 +68,19 @@ public class GiseDbContext(DbContextOptions<GiseDbContext> options) : DbContext(
         });
 
         b.Entity<AuditLog>().HasIndex(a => a.CreatedAt);
+        if (Database.IsNpgsql())
+        {
+            // Match the unquoted identifiers used in the conditional stock updates.
+            foreach (var entity in b.Model.GetEntityTypes())
+            {
+                entity.SetTableName(entity.GetTableName()!.ToLowerInvariant());
+                foreach (var property in entity.GetProperties())
+                {
+                    property.SetColumnName(property.Name.ToLowerInvariant());
+                    if ((Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType) == typeof(DateTime))
+                        property.SetColumnType("timestamp without time zone");
+                }
+            }
+        }
     }
 }

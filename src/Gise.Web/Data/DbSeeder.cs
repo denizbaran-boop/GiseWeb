@@ -108,7 +108,10 @@ public static class DbSeeder
               "Moda Sahnesi'nde akustik bir sonbahar akşamı.", "#Akustik"),
             E(7, "Kampüs Film Gecesi", "Aile", "Işık Üniversitesi", "Sarıyer", D(-51), "19:00", "18:30", 60, 0, 200, isik, "Herkes",
               "Kampüste açık hava film gösterimi.", "#Film #Kampüs"),
+            E(2, "Anatolian Rock Revival", "Konser", "Kadıköy Sahne", "Kadıköy", D(28), "21:00", "20:00", 350, 120, 200, mert, "Herkes",
+              "Anadolu rock klasikleri yeni yorumlarla Kadıköy sahnesinde. Kapılar saat 20.00’de açılır.", "#Rock #CanlıMüzik #Konser"),
         };
+        events[^1].Tiers[0].Name = "Category 1 - General Admission";
         db.Events.AddRange(events);
         await db.SaveChangesAsync();
 

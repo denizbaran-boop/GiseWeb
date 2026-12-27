@@ -5,7 +5,7 @@
     {
         "user.ban" => "Ban", "user.unban" => "Ban kaldırıldı", "user.register" => "Yeni hesap", "user.username" => "Kullanıcı adı",
         "user.email" => "E-posta", "user.password" => "Şifre", "event.publish" => "Etkinlik yayında", "event.unpublish" => "Etkinlik kaldırıldı",
-        "event.draft" => "Taslak", "order.paid" => "Sipariş", "ticket.refund" => "İade", _ => a
+        "event.report" => "Etkinlik bildirimi", "platform.update" => "Platform ayarları", "event.draft" => "Taslak", "order.paid" => "Sipariş", "ticket.refund" => "İade", _ => a
     };
     string Tone(string a) => a switch { "user.ban" or "event.unpublish" => "bad", "ticket.refund" => "warn", "order.paid" or "event.publish" or "user.unban" => "ok", _ => "neutral" };
 }

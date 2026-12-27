@@ -1,21 +1,23 @@
-/* Gişe Asistan: rule-based TR/EN event assistant (from the Project #2 prototype), now reading live data from GET /api/events. */
+/* Gişe Asistan: OpenRouter selects a catalog intent. Only live Gişe records supply facts and actions. */
 (function () {
   const { $, api, esc, tl, ic, spring, REDUCED, toast } = G;
   const root = $("#ai-root"); if (!root) return;
   const canPurchase = !["admin", "organizer"].includes(document.body.dataset.role);
-  const KEY = "gise-ai-v2";
+  const KEY = "gise-ai-v3-" + root.dataset.owner;
+  let generation = 0;
+  let busy = false;
   let EVENTS = null;
   const S = (() => { try { return JSON.parse(sessionStorage.getItem(KEY)) || {}; } catch { return {}; } })();
-  S.chat = S.chat || []; S.ctx = S.ctx || { lastIds: [] }; S.open = !!S.open;
+  S.chat = (S.chat || []).filter(m => !m.typing); S.ctx = S.ctx || { lastIds: [] }; S.open = !!S.open;
   const save = () => { try { sessionStorage.setItem(KEY, JSON.stringify({ chat: S.chat.slice(-40), ctx: S.ctx, open: S.open })); } catch { } };
 
-  async function loadEvents() {
-    if (EVENTS) return EVENTS;
+  async function loadEvents(refresh = false) {
+    if (EVENTS && !refresh) return EVENTS;
     const list = await api("/api/events");
     EVENTS = list.map(e => {
       const tam = e.tiers.find(t => /^tam$/i.test(t.name)) || e.tiers.slice().sort((a, b) => a.price - b.price)[0];
       const ogr = e.tiers.find(t => /öğrenci|ogrenci|student/i.test(t.name)) || null;
-      return { id: e.id, title: e.title, cat: e.category, venue: e.venue, district: e.district, city: e.city, date: e.date, time: e.time, doors: e.doors, price: e.priceFrom, left: e.left, age: e.ageLimit, cover: e.cover, url: e.url, shortDate: e.shortDate, longDate: e.longDate, tam, ogr };
+      return { id: e.id, title: e.title, cat: e.category, venue: e.venue, district: e.district, city: e.city, date: e.date, time: e.time, doors: e.doors, price: e.priceFrom, left: e.left, age: e.ageLimit, cover: e.cover, url: e.url, shortDate: e.shortDate, longDate: e.longDate, tiers: e.tiers, tam, ogr };
     });
     return EVENTS;
   }
@@ -40,14 +42,14 @@
   const addD = (x, n) => { x = new Date(x); x.setDate(x.getDate() + n); return x; };
   const enDate = e => d(e).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) + " · " + e.time;
   const enLong = e => d(e).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
-  const ogrPrice = e => e.ogr ? e.ogr.price : null;
+
   const CATW = [["Konser", ["konser", "concert", "müzik", "music", "gig", "canlı"]], ["Klasik", ["klasik", "classical", "senfoni", "symphon", "orkestra", "orchestra", "opera", "gala"]], ["Tiyatro", ["tiyatro", "theat", "play"]], ["Komedi", ["komedi", "comedy", "stand", "standup", "güldür", "funny"]], ["Festival", ["festival", "yemek", "food", "lezzet"]], ["Spor", ["spor", "sport", "basket", "maç", "match"]], ["Atölye", ["atölye", "workshop", "fotoğraf", "photo", "kurs"]], ["Konferans", ["konferans", "conference", "zirve", "summit", "yapay", "teknoloji", "tech"]], ["Aile", ["aile", "family", "çocuk", "kid", "child", "bilim", "science"]]];
-  const TITLEW = [["Caz", ["caz", "jazz"]], ["Elektronik", ["elektronik", "electronic", "dj", "techno", "tekno"]], ["Akustik", ["akustik", "acoustic", "rock", "indie"]], ["Film", ["film", "movie", "sinema", "cinema"]], ["Hamlet", ["hamlet", "shakespeare"]], ["Derbi", ["derbi", "derby"]], ["Uzay", ["uzay", "space", "roket", "rocket"]], ["Yılbaşı", ["yılbaşı", "new year"]]];
+  const TITLEW = [["Caz", ["caz", "jazz"]], ["Elektronik", ["elektronik", "electronic", "dj", "techno", "tekno"]], ["Akustik", ["akustik", "acoustic", "indie"]], ["Rock", ["rock"]], ["Film", ["film", "movie", "sinema", "cinema"]], ["Hamlet", ["hamlet", "shakespeare"]], ["Derbi", ["derbi", "derby"]], ["Uzay", ["uzay", "space", "roket", "rocket"]], ["Yılbaşı", ["yılbaşı", "new year"]]];
   const MONTHS = [["ocak", "january"], ["şubat", "february"], ["mart", "march"], ["nisan", "april"], ["mayıs", "may"], ["haziran", "june"], ["temmuz", "july"], ["ağustos", "august"], ["eylül", "september"], ["ekim", "october"], ["kasım", "november"], ["aralık", "december"]];
 
   function resolveEvent(q, ctx) {
     const ids = ctx.lastIds || [];
-    const ord = [["ilk", "first", "birinci", "ilki"], ["ikinci", "second", "ikincisi"], ["üçüncü", "third", "üçüncüsü"]].findIndex(ws => hasW(q, ...ws));
+    const ord = ordinal(q);
     if (ord >= 0 && ids[ord]) return ev(ids[ord]);
     let cand = [];
     TITLEW.forEach(([k, ws]) => { if (hasW(q, ...ws)) cand.push(...EVENTS.filter(e => e.title.includes(k))); });
@@ -58,38 +60,90 @@
     cand = [...new Set(cand)];
     if (cand.length > 1 && ids.length) { const inCtx = cand.filter(e => ids.includes(e.id)); if (inCtx.length) cand = inCtx; }
     if (cand.length) return cand.sort((a, b) => d(a) - d(b))[0];
+    if (ctx.focusId) return ev(ctx.focusId);
     if (ids.length === 1) return ev(ids[0]);
     return null;
   }
 
-  function reply(text) {
-    const lang = detectLang(text), tr = lang === "tr", q = aiTokens(text), ctx = S.ctx;
+  // Fixed replies also keep an unavailable provider and out-of-scope prompts inside Gişe.
+  const help = {
+    scope: ["Gişe’de etkinlik bulma, bilet, ödeme ve iade konularında yardımcı olabilirim. Hangi etkinlikle ilgileniyorsun?", "I can help with Gişe events, tickets, payment and refunds. Which event interests you?"],
+    private: ["Güvenliğin için kart, şifre, bilet kodu veya iletişim bilgisi paylaşma. Sorunu bu bilgiler olmadan yaz.", "Please remove passwords, card details, ticket codes and contact information."],
+    clarify: ["Hangi etkinliği kastediyorsun? Adını veya listedeki sırasını yazabilirsin.", "Which event do you mean? Give its name or position in the list."],
+    none: ["Bu kriterlere uyan etkinlik bulamadım. Tarihi veya bütçeyi değiştirelim mi?", "No matches. Would you like to change the date or budget?"],
+    tickets: ["Profil → Biletlerim bölümünde Bileti Göster ile QR kodunu açabilir veya PDF İndir ile biletini kaydedebilirsin.", "Open Profile → My Tickets to show the QR code or download a PDF."],
+    refund: ["Profil → Biletlerim bölümünde kullanılmamış bileti seç ve İptal Et’e bas. İade süresini organizatör belirler. İşlem demo iadesidir.", "Choose an unused ticket in Profile → My Tickets and select Cancel within the organizer’s refund window. Refunds are simulated."],
+    payment: ["Bilet türünü ve adedi seçip Bilet Al’a bas. Ödeme için 10 dakikan var. Yalnızca demo kartı kullan, bilgileri sohbete yazma.", "Select a tier and quantity, then start checkout. Your hold lasts 10 minutes. Use only a test card in the checkout form."],
+    account: ["Giriş Yap veya Hesap Oluştur ile başlayabilirsin. Hesap bilgilerini Profil → Ayarlar üzerinden düzenleyebilirsin.", "Sign in or create an account, then open Profile → Settings."],
+    organize: ["Organizatör hesabıyla Oluştur’u aç. Mekân, tarih, bilet türleri ve kontenjanı gir. AI ile Doldur’a bas, taslağı gözden geçir ve Yayınla’yı seç.", "Use Create with an organizer account. Add venue, date, tiers and capacity, review the copy, then publish."],
+    help: ["Etkinlik, bilet ve iade konusunda yardımcı olabilirim. Örneğin “İstanbul’da 500 TL altı konserler” yazabilirsin.", "Ask about events, tickets or refunds. Try “Concerts under 500 TL in Istanbul”."]
+  };
+  const answer = (intent, lang) => ({ lang, html: help[intent][lang === "en" ? 1 : 0] });
+  const ordinal = q => [["ilk", "first", "birinci", "ilki"], ["ikinci", "ikinciyi", "second", "ikincisi"], ["üçüncü", "third", "üçüncüsü"]].findIndex(ws => hasW(q, ...ws));
+
+  function reply(text, plan) {
+    const lang = plan?.language || detectLang(text), tr = lang === "tr", q = aiTokens(text), ctx = S.ctx;
+    const position = ordinal(q);
+    if (position >= 0 && plan?.intent !== "scope" && plan?.intent !== "private") {
+      const selected = ev(ctx.lastIds[position]);
+      if (!selected) return answer("clarify", lang);
+      if (plan && plan.intent !== "buy") plan = { intent: "detail", ids: [selected.id] };
+    }
+    if (plan && ["clarify", "none", "list"].includes(plan.intent)) {
+      const category = CATW.find(([, words]) => hasW(q, ...words))?.[0];
+      const city = EVENTS.find(e => q.t.includes(e.city.toLocaleLowerCase("tr-TR")))?.city;
+      const available = EVENTS.filter(e => e.cat === category && (!city || e.city === city) && e.left > 0);
+      if (category && available.length && hasW(q, "öner", "göster", "listele", "suggest", "show", "recommend") &&
+          !hasW(q, "bugün", "yarın", "hafta", "ay", "öğrenci", "student", "week", "today", "tomorrow", "ucuz", "cheap", "altı", "under", "yakın", "near") && !/\d{2,}/.test(text)) {
+        const matches = (plan.ids || []).filter(id => available.some(e => e.id === id));
+        const count = hasW(q, "üç", "three", "3") ? 3 : hasW(q, "iki", "two", "2") ? 2 : matches.length || 3;
+        plan = { intent: "list", ids: [...new Set([...matches, ...available.map(e => e.id)])].slice(0, count) };
+      }
+    }
+    if (plan && Object.hasOwn(help, plan.intent)) return answer(plan.intent, lang);
+    if (!plan) {
+      if (hasW(q, "iade", "iptal", "refund", "cancel")) return answer("refund", lang);
+      if (hasW(q, "qr", "pdf", "biletlerim", "my tickets")) return answer("tickets", lang);
+      if (hasW(q, "ödeme", "odeme", "payment", "checkout")) return answer("payment", lang);
+      if (hasW(q, "hesap", "şifre", "account", "login")) return answer("account", lang);
+      if (hasW(q, "oluştur", "organizator", "organizatör", "organizer")) return answer("organize", lang);
+    }
+    const ranked = plan?.ids?.map(ev).filter(Boolean) || [];
+    if (plan?.intent === "list") {
+      if (!ranked.length) return answer("none", lang);
+      ctx.lastIds = ranked.map(e => e.id);
+      ctx.focusId = ranked.length === 1 ? ranked[0].id : null;
+      return { lang, ids: ctx.lastIds, student: plan.student, html: tr ? "Kriterlerine göre şu etkinlikleri buldum." : "Here are the matching events." };
+    }
     const now = day0(new Date());
     const greet = q.toks.length <= 3 && hasW(q, "merhaba", "selam", "hello", "hi", "hey", "günaydın");
-    const buy = hasW(q, "al", "alalım", "alayım", "alırım", "satın", "buy", "book", "reserve", "rezerv") || /\d+\s*(tam|öğrenci|bilet|ticket|student|kişi|person|seat)/.test(q.t);
+    const buy = plan ? plan.intent === "buy" : hasW(q, "al", "alalım", "alayım", "alırım", "satın", "buy", "book", "reserve", "rezerv") || /\d+\s*(tam|öğrenci|bilet|ticket|student|kişi|person|seat)/.test(q.t);
     if (buy && !canPurchase) return { lang, html: tr ? "Bilet satın alma katılımcı hesaplarına açık." : "Ticket purchases are available to attendee accounts." };
-    const infoQ = hasW(q, "kaçta", "saat", "kapı", "kapılar", "when", "time", "door", "doors", "nerede", "where", "fiyat", "price", "kaç", "how much", "tarih", "date", "yaş", "age", "kimlik", "id", "bring", "getir", "detay", "detail");
-    const student = hasW(q, "öğrenci", "student");
-    if (greet) return { lang, html: tr ? "Merhaba! Etkinlik bulmana yardım edebilirim. Kategori, tarih, bütçe ya da yakınlığa göre sorabilirsin." : "Hi! I can help you find events. Ask by category, date, budget or distance.", chips: tr ? ["Yakınımdaki konserler", "Bu hafta sonu ne var?", "300 TL altı etkinlikler"] : ["Concerts near me", "What's on this weekend?", "Events under 300 TL"] };
+    const infoQ = plan?.intent === "detail" || position >= 0 || hasW(q, "kaçta", "saat", "kapı", "kapılar", "when", "time", "door", "doors", "nerede", "where", "fiyat", "price", "kaç", "how much", "tarih", "date", "yaş", "age", "kimlik", "id", "bring", "getir", "detay", "detail");
+    const student = plan?.student || hasW(q, "öğrenci", "student");
+    if (!plan && greet) return { lang, html: tr ? "Merhaba! Etkinlik bulmana yardım edebilirim. Kategori, tarih, bütçe ya da yakınlığa göre sorabilirsin." : "Hi! I can help you find events. Ask by category, date, budget or distance.", chips: tr ? ["Yakınımdaki konserler", "Bu hafta sonu ne var?", "300 TL altı etkinlikler"] : ["Concerts near me", "What's on this weekend?", "Events under 300 TL"] };
 
-    const one = (buy || infoQ) ? resolveEvent(q, ctx) : null;
+    const one = position >= 0 && ctx.lastIds.length ? ev(ctx.lastIds[position]) :
+      plan ? ranked[0] : (buy || infoQ) ? resolveEvent(q, ctx) : null;
+    if ((plan || position >= 0) && !one) return answer("clarify", lang);
     if (buy && one) {
-      const n = Math.min(6, Math.max(1, +(q.t.match(/(\d+)/) || [0, 1])[1] || 1));
-      const T = student && one.ogr ? one.ogr : one.tam;
+      const n = plan?.quantity || Math.min(6, Math.max(1, +(q.t.match(/(\d+)/) || [0, 1])[1] || 1));
+      const T = plan ? one.tiers.find(t => t.id === plan.tierId) : student && one.ogr ? one.ogr : one.tam;
+      if (!T || (plan && T.available < n)) return answer("clarify", lang);
       const tn = tr ? T.name : (T === one.ogr ? "Student" : T.name === "Tam" ? "Regular" : T.name);
       if (student && !one.ogr) return { lang, html: tr ? `<b>${esc(one.title)}</b> için öğrenci bileti yok.` : `There's no student ticket for <b>${esc(one.title)}</b>.`, actions: [{ label: tr ? "Etkinliğe Git" : "View Event", act: "aiGo", v: one.id }] };
       if (!T.available) return { lang, html: tr ? `<b>${esc(one.title)}</b> için ${esc(T.name)} biletler tükenmiş.` : `${esc(tn)} tickets for <b>${esc(one.title)}</b> are sold out.`, actions: [{ label: tr ? "Etkinliğe Git" : "View Event", act: "aiGo", v: one.id }] };
-      const qn = Math.min(n, T.available); ctx.lastIds = [one.id];
+      const qn = Math.min(n, T.available); ctx.focusId = one.id;
       return {
         lang, html: tr ? `<b>${esc(one.title)}</b> için ${qn} × ${esc(tn)} bilet, toplam <b>${tl(qn * T.price)}</b>. Seçimi hazırladım; ödemeyi sen onaylarsın.` : `${qn} × ${esc(tn)} for <b>${esc(one.title)}</b>, total <b>${tl(qn * T.price)}</b>. I've prepared the selection; you confirm the payment.`,
         actions: [{ label: tr ? "Ödemeye Geç" : "Go to Checkout", act: "aiCheckout", v: `${one.id}|${T.id}:${qn}`, primary: true }, { label: tr ? "Etkinliğe Git" : "View Event", act: "aiGo", v: one.id }]
       };
     }
-    if (infoQ && one && !hasW(q, "hangi", "which", "list", "listele", "neler", "what's on")) {
-      ctx.lastIds = [one.id];
-      const sid = hasW(q, "kimlik", "id", "bring", "getir"), op = ogrPrice(one);
-      const html = tr ? `<b>${esc(one.title)}</b>: ${esc(one.longDate)}, saat ${one.time} (kapılar ${one.doors}). ${esc(one.venue)}, ${esc(one.district)}. Tam ${tl(one.tam.price)}${op ? `, öğrenci ${tl(op)}` : ""}. Yaş sınırı: ${esc(one.age)}.${sid ? " Öğrenci biletinde girişte öğrenci kimliği kontrol ediliyor." : ""}`
-        : `<b>${esc(one.title)}</b>: ${enLong(one)} at ${one.time} (doors ${one.doors}). ${esc(one.venue)}, ${esc(one.district)}. Regular ${tl(one.tam.price)}${op ? `, student ${tl(op)}` : ""}. Age: ${one.age === "Herkes" ? "all ages" : esc(one.age)}.${sid ? " Yes, student IDs are checked at the door." : ""}`;
+    if (infoQ && one && (plan || !hasW(q, "hangi", "which", "list", "listele", "neler", "what's on"))) {
+      ctx.focusId = one.id;
+      const prices = one.tiers.map(t => esc(t.name) + " " + tl(t.price) + " (" + (tr ? "kalan " : "left ") + t.available + ")").join(", ");
+      const html = tr ? `<b>${esc(one.title)}</b> · ${esc(one.longDate)}, saat ${one.time} (kapılar ${one.doors}). ${esc(one.venue)}, ${esc(one.district)}, ${esc(one.city)}. Yaş sınırı: ${esc(one.age)}.<br>${prices}`
+        : `<b>${esc(one.title)}</b> · ${enLong(one)} at ${one.time} (doors ${one.doors}). ${esc(one.venue)}, ${esc(one.district)}, ${esc(one.city)}. Age: ${one.age === "Herkes" ? "all ages" : esc(one.age)}.<br>${prices}`;
       const label = canPurchase ? (tr ? "Bilet Al" : "Get Tickets") : (tr ? "Etkinliğe Git" : "View Event");
       const chips = canPurchase ? (tr ? ["2 tam bilet al", "Öğrenci bileti al"] : ["Buy 2 tickets", "Buy a student ticket"]) : [];
       return { lang, html, actions: [{ label, act: "aiGo", v: one.id, primary: true }], chips };
@@ -100,6 +154,8 @@
     if (cats.includes("Konser") && !cats.includes("Klasik")) cats.push("Klasik");
     const titleKeys = TITLEW.filter(([, ws]) => hasW(q, ...ws)).map(([k]) => k);
     if (cats.length || titleKeys.length) { list = list.filter(e => cats.includes(e.cat) || titleKeys.some(k => e.title.includes(k))); notes.push(tr ? "kategori" : "category"); }
+    const place = [...new Set(EVENTS.flatMap(e => [e.city, e.district, e.venue]))].find(name => q.t.includes(name.toLocaleLowerCase("tr-TR")));
+    if (place) { list = list.filter(e => [e.city, e.district, e.venue].includes(place)); notes.push(place); }
     let range = null;
     if (hasW(q, "hafta sonu", "haftasonu", "weekend")) { const dw = now.getDay(); const sat = dw === 0 ? addD(now, -1) : addD(now, (6 - dw + 7) % 7); range = [dw === 0 ? now : sat, addD(sat, 2)]; }
     else if (hasW(q, "bugün", "today", "tonight", "bu akşam")) range = [now, addD(now, 1)];
@@ -117,13 +173,16 @@
     if (maxP) { list = list.filter(e => priceOf(e) <= maxP); notes.push(tr ? `en fazla ${tl(maxP)}` : `max ${tl(maxP)}`); }
     const near = hasW(q, "yakın", "yakınımdaki", "yakındaki", "near", "nearest", "nearby", "close", "closest", "civar");
     const cheap = hasW(q, "ucuz", "ucuzları", "cheap", "cheapest", "uygun");
+    if (!notes.length && !near && !cheap && !hasW(q, "etkinlik", "events", "event", "öner", "suggest", "bilet", "ticket")) return answer("scope", lang);
+    if (ctx.lastIds.length && !cats.length && !titleKeys.length && !place && (cheap || student || hasW(q, "bunlar", "those", "these")))
+      list = list.filter(e => ctx.lastIds.includes(e.id));
     if (near) { list = list.filter(e => distOf(e) !== undefined).sort((a, b) => distOf(a) - distOf(b)); notes.push(tr ? "Konum: Maslak" : "near Maslak"); }
     else if (cheap) list.sort((a, b) => priceOf(a) - priceOf(b));
     else list.sort((a, b) => d(a) - d(b));
     const status = (tr ? `${EVENTS.length} etkinlik tarandı` : `Searched ${EVENTS.length} events`) + (notes.length ? " · " + notes.join(", ") : "");
-    if (!list.length) { ctx.lastIds = []; return { lang, status, html: tr ? "Bu kriterlere uyan etkinlik bulamadım. Tarihi genişletmeyi ya da başka bir kategori denemeyi öneririm." : "I couldn't find events matching that. Try a wider date range or another category.", chips: tr ? ["Bu ay ne var?", "Yakınımdaki konserler"] : ["What's on this month?", "Concerts near me"] }; }
+    if (!list.length) { ctx.lastIds = []; ctx.focusId = null; return { lang, status, html: tr ? "Bu kriterlere uyan etkinlik bulamadım. Tarihi genişletmeyi ya da başka bir kategori denemeyi öneririm." : "I couldn't find events matching that. Try a wider date range or another category.", chips: tr ? ["Bu ay ne var?", "Yakınımdaki konserler"] : ["What's on this month?", "Concerts near me"] }; }
     const generic = !notes.length && !cheap;
-    const ids = list.slice(0, 3).map(e => e.id); ctx.lastIds = ids;
+    const ids = list.slice(0, 3).map(e => e.id); ctx.lastIds = ids; ctx.focusId = ids.length === 1 ? ids[0] : null;
     let html;
     if (generic) html = tr ? "Tam anlayamadım ama yaklaşan etkinliklerden birkaçı şunlar. Kategori, tarih ya da bütçe söylersen daraltırım." : "Not sure I got that, but here are some upcoming events. Tell me a category, date or budget to narrow it down.";
     else if (shifted) html = tr ? "Bu tarih aralığında uygun etkinlik yok. En yakın tarihli olanlar:" : "Nothing in that date range. Here are the next ones:";
@@ -157,37 +216,69 @@
   const welcome = () => ({ who: "ai", lang: "tr", html: "Merhaba! Ben Gişe Asistan. Etkinlik bulmana yardım ederim; Türkçe ya da İngilizce yazabilirsin.", chips: ["Yakınımdaki konserler", "Bu hafta sonu ne var?", "Comedy or jazz for students?"] });
 
   function render() {
+    const draft = $("#aiIn")?.value || "";
     if (!S.chat.length) S.chat = [welcome()];
     if (!S.open) { root.innerHTML = `<button type="button" class="ai-fab glass" data-ai="aiOpen" aria-label="Gişe Asistan'ı aç"><span class="ai-mark">${ic("sparkle", "", 2)}</span>Asistan</button>`; return; }
     root.innerHTML = `<aside class="ai glass" aria-label="Gişe Asistan">
       <header class="ai-head"><div class="ai-id"><span class="ai-mark">${ic("sparkle", "", 2)}</span><div><p class="headline">Gişe Asistan</p><p class="caption">Türkçe ve İngilizce anlar</p></div><span class="pill accent">Beta</span></div>
         <div class="ai-actions"><button type="button" class="icon-btn" data-ai="aiNew" aria-label="Yeni sohbet" title="Yeni sohbet">${ic("newchat", "i-sm", 1.9)}</button><button type="button" class="icon-btn" data-ai="aiClose" aria-label="Asistanı kapat">${ic("x", "i-sm", 2.2)}</button></div></header>
-      <div class="ai-body" id="aiBody" aria-live="polite">${S.chat.map(msgHTML).join("")}</div>
-      <footer class="ai-foot"><form class="ai-input" id="aiForm"><label class="sr" for="aiIn">Asistana sor</label><input id="aiIn" autocomplete="off" maxlength="200" placeholder="Etkinlik, sanatçı ya da mekân sor…"><button type="button" class="ai-mic" data-ai="aiMic" aria-label="Sesle yaz">${ic("mic", "i-sm", 1.9)}</button><button type="submit" class="ai-send" aria-label="Gönder">${ic("arrowUp", "i-sm", 2.4)}</button></form>
-        <p class="caption" style="text-align:center">Yanıtlar canlı etkinlik verisinden kurallarla üretilir.</p></footer></aside>`;
+      <div class="ai-body" id="aiBody" aria-live="polite">${S.chat.map(msgHTML).join("") + (busy ? msgHTML({ typing: true }) : "")}</div>
+      <footer class="ai-foot"><form class="ai-input" id="aiForm"><label class="sr" for="aiIn">Asistana sor</label><input id="aiIn" autocomplete="off" maxlength="400" placeholder="Etkinlik, sanatçı ya da mekân sor…"><button type="button" class="ai-mic" data-ai="aiMic" aria-label="Sesle yaz">${ic("mic", "i-sm", 1.9)}</button><button type="submit" class="ai-send" aria-label="Gönder">${ic("arrowUp", "i-sm", 2.4)}</button></form>
+        <p class="caption" style="text-align:center">Sorular OpenRouter’a iletilebilir. Kişisel bilgi veya kart bilgisi yazma.</p></footer></aside>`;
+    $("#aiForm button[type=submit]").disabled = busy;
+    $("#aiIn").disabled = busy;
+    if (!busy) $("#aiIn").value = draft;
     const body = $("#aiBody"); body.scrollTop = body.scrollHeight;
     $("#aiForm").onsubmit = e => { e.preventDefault(); const v = $("#aiIn").value.trim(); if (v) send(v); };
   }
 
+  function history() {
+    return S.chat.filter(m => m.who === "me" || m.summary).slice(-8).map(m => ({
+      role: m.who === "me" ? "user" : "assistant", content: (m.text || m.summary).slice(0, 500)
+    }));
+  }
+
   async function send(text) {
+    if (busy) return;
+    $("#aiIn").value = "";
     const lang = detectLang(text);
-    S.chat.push({ who: "me", text, note: lang === "en" ? "English detected · replying in English" : "Türkçe algılandı" });
-    S.chat.push({ who: "ai", typing: true }); render(); $("#aiIn")?.focus();
+    if (/sk-(?:or-|ant-)?[a-z0-9_-]{10,}|[\w.+-]+@[\w.-]+\.[a-z]+|(?:\d[ -]?){10,}|(?:password|şifrem|sifrem|cvc|cvv)\s*[:=]?\s*\S+|GISE:/i.test(text)) {
+      S.chat.push({ who: "ai", ...answer("private", lang) }); render(); return;
+    }
+    const ticket = ++generation;
+    const pageId = Number(location.pathname.match(/^\/etkinlik\/(\d+)$/)?.[1]) || null;
+    if (!S.ctx.focusId && !S.ctx.lastIds.length && pageId) S.ctx.focusId = pageId;
+    const body = { message: text, history: history(), lastIds: S.ctx.lastIds, focusId: S.ctx.focusId || null };
+    busy = true;
+    S.chat.push({ who: "me", text }); render();
     let r;
-    try { await Promise.all([loadEvents(), new Promise(res => setTimeout(res, REDUCED() ? 100 : 600))]); r = reply(text); }
-    catch (err) { r = { lang, html: lang === "en" ? "I couldn't load events right now. Please try again." : "Etkinlikleri şu an yükleyemedim. Birazdan tekrar dene.", chips: [text] }; }
-    S.chat = S.chat.filter(m => !m.typing); S.chat.push({ who: "ai", ...r }); save(); render(); $("#aiIn")?.focus();
+    try {
+      const response = await api("/api/assistant", { method: "POST", body, timeout: 14500 }).catch(() => null);
+      if (ticket !== generation) return;
+      await loadEvents(true);
+      if (ticket !== generation) return;
+      r = reply(text, response?.plan);
+      if (response?.source === "openrouter") r.status = "OpenRouter · Gişe";
+      else if (response?.source !== "blocked") r.status = lang === "en" ? "Local catalog" : "Yerel katalog";
+    } catch {
+      r = { lang, html: lang === "en" ? "I couldn't load events. Please try again." : "Etkinlikler yüklenemedi. Tekrar dene.", chips: [text] };
+    }
+    if (ticket !== generation) return;
+    const plain = new DOMParser().parseFromString(r.html, "text/html").body.textContent;
+    r.summary = [plain, ...(r.ids || []).map(id => ev(id)?.title)].join(" ").slice(0, 500);
+    busy = false;
+    S.chat.push({ who: "ai", ...r }); save(); render(); $("#aiIn")?.focus();
   }
 
   document.addEventListener("click", e => {
     const a = e.target.closest("[data-ai]"); if (!a) return;
     const v = a.dataset.v;
     switch (a.dataset.ai) {
-      case "aiOpen": S.open = true; save(); render(); loadEvents().then(render).catch(() => { });
+      case "aiOpen": S.open = true; save(); render(); if (S.chat.some(m => m.ids) && !EVENTS) loadEvents().then(render).catch(() => { });
         { const el = $(".ai"); if (el && !REDUCED()) { const sp = spring(.35, 1); el.animate([{ opacity: 0, transform: "translateY(16px) scale(.98)", filter: "blur(6px)" }, { opacity: 1, transform: "none", filter: "blur(0)" }], { duration: sp.duration, easing: sp.easing }); } }
         setTimeout(() => $("#aiIn")?.focus(), 60); break;
       case "aiClose": S.open = false; save(); render(); break;
-      case "aiNew": S.chat = [welcome()]; S.ctx = { lastIds: [] }; save(); render(); break;
+      case "aiNew": $("#aiIn").value = ""; generation++; busy = false; S.chat = [welcome()]; S.ctx = { lastIds: [] }; save(); render(); break;
       case "aiChip": send(v); break;
       case "aiMic": toast("Sesli giriş henüz yok; yazarak sorabilirsin."); break;
       case "aiGo": location.href = `/etkinlik/${v}`; break;

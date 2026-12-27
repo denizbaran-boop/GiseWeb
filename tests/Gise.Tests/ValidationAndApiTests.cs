@@ -85,6 +85,8 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
             builder.UseEnvironment("Testing");
             builder.UseSetting("Gise:TicketSecret", "integration-test-ticket-secret");
             builder.UseSetting("Gise:Ai:ApiKey", "");
+            builder.UseSetting("OPENROUTER_API_KEY", "");
+            builder.UseSetting("ConnectionStrings:Postgres", "");
             builder.UseSetting("ConnectionStrings:Gise", $"Data Source={_db}");
         }
         protected override void Dispose(bool disposing)
@@ -102,7 +104,8 @@ public class ApiTests : IClassFixture<ApiTests.Factory>
     public async Task Catalog_returns_seeded_future_events()
     {
         var list = await _f.CreateClient().GetFromJsonAsync<JsonElement>("/api/events");
-        Assert.Equal(12, list.GetArrayLength());
+        Assert.Equal(13, list.GetArrayLength());
+        Assert.Contains(list.EnumerateArray(), e => e.GetProperty("title").GetString() == "Anatolian Rock Revival");
         Assert.All(list.EnumerateArray(), e => Assert.True(e.GetProperty("tiers").GetArrayLength() > 0));
     }
 

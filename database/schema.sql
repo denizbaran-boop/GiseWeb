@@ -1,11 +1,4 @@
--- Gişe Web — database schema (SQLite)
--- Generated from the EF Core migrations with:
---     cd src/Gise.Web && dotnet ef migrations script -o ../../database/schema.sql
--- The application applies migrations automatically on start-up, so running this file is optional.
--- Manual setup:   sqlite3 src/Gise.Web/gise.db < database/schema.sql
--- Demo data (users, events, orders, tickets) is inserted by src/Gise.Web/Data/DbSeeder.cs on the first run.
-
-CREATE TABLE IF NOT EXISTS "__EFMigrationsHistory" (
+﻿CREATE TABLE IF NOT EXISTS "__EFMigrationsHistory" (
     "MigrationId" TEXT NOT NULL CONSTRAINT "PK___EFMigrationsHistory" PRIMARY KEY,
     "ProductVersion" TEXT NOT NULL
 );
@@ -144,13 +137,61 @@ VALUES ('20261123121025_InitialCreate', '10.0.15');
 COMMIT;
 
 BEGIN TRANSACTION;
-
 ALTER TABLE "OrderItems" ADD "UnitTaxKurus" INTEGER NOT NULL DEFAULT 0;
+
 ALTER TABLE "Events" ADD "Artist" TEXT NULL;
+
 ALTER TABLE "Events" ADD "RefundWindowHours" INTEGER NOT NULL DEFAULT 48;
 
 INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
 VALUES ('20261130193309_CheckoutAndEventDetails', '10.0.15');
+
+COMMIT;
+
+BEGIN TRANSACTION;
+ALTER TABLE "Users" ADD "InterestTags" TEXT NULL;
+
+ALTER TABLE "Orders" ADD "InvoiceAddress" TEXT NULL;
+
+ALTER TABLE "Orders" ADD "InvoiceName" TEXT NULL;
+
+UPDATE OrderItems
+SET UnitTaxKurus = CAST(ROUND(UnitPrice * 100.0 / 11.0) AS INTEGER)
+WHERE UnitTaxKurus = 0 AND EXISTS (
+    SELECT 1
+    FROM Orders AS o
+    JOIN Users AS u ON u.Id = o.UserId
+    WHERE o.Id = OrderItems.OrderId
+      AND o.CardLast4 = '4417'
+      AND o.CreatedAt = o.PaidAt
+      AND time(o.PaidAt) = '14:00:00'
+      AND u.Username IN ('elifkaya', 'aysecelik', 'kaanaksoy', 'selinozturk', 'defney')
+      AND EXISTS (SELECT 1 FROM Tickets AS t WHERE t.OrderId = o.Id AND t.IssuedAt = o.PaidAt)
+);
+
+INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+VALUES ('20261207191603_DiscoveryPreferencesAndDemoInvoice', '10.0.15');
+
+COMMIT;
+
+BEGIN TRANSACTION;
+ALTER TABLE "Events" ADD "AdminBlocked" INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE "Events" ADD "Flagged" INTEGER NOT NULL DEFAULT 0;
+
+ALTER TABLE "Events" ADD "Latitude" REAL NULL;
+
+ALTER TABLE "Events" ADD "Longitude" REAL NULL;
+
+CREATE TABLE "Settings" (
+    "Id" INTEGER NOT NULL CONSTRAINT "PK_Settings" PRIMARY KEY AUTOINCREMENT,
+    "Categories" TEXT NOT NULL,
+    "FeaturedEventId" INTEGER NULL,
+    "TaxPercent" INTEGER NULL
+);
+
+INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+VALUES ('20261227120844_PlatformAndVenue', '10.0.15');
 
 COMMIT;
 

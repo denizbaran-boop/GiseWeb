@@ -73,13 +73,17 @@ public class EventManagementService(GiseDbContext db, IClock clock, AuditService
 
     public async Task<Event> UpdateAsync(int actorId, bool isAdmin, int id, EventFormVm vm, string? newCover, CancellationToken ct = default)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.LockEventAsync(id, ct);
+        db.ChangeTracker.Clear();
         var ev = await GetEditableAsync(actorId, isAdmin, id, ct);
         var me = await db.Users.FindAsync([actorId], ct);
 
         var keptIds = vm.Tiers.Where(t => t.Id is > 0).Select(t => t.Id!.Value).ToHashSet();
         if (keptIds.Any(tid => ev.Tiers.All(t => t.Id != tid))) throw new DomainException("Bilet türü bu etkinliğe ait değil.", 400, nameof(vm.Tiers));
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (ev.AdminBlocked && !isAdmin && vm.Intent == "publish")
+            throw new DomainException("Yeniden yayın için yönetici onayı gerekiyor.", 409);
 
         // Removed tiers: only allowed while nobody holds a seat in them.
         foreach (var removed in ev.Tiers.Where(t => !keptIds.Contains(t.Id)).ToList())
@@ -93,7 +97,11 @@ public class EventManagementService(GiseDbContext db, IClock clock, AuditService
 
         Apply(ev, vm);
         if (newCover is not null) ev.CoverImage = newCover;
-        if (vm.Intent == "publish") ev.Status = EventStatus.Published;
+        if (vm.Intent == "publish")
+        {
+            ev.Status = EventStatus.Published;
+            if (isAdmin) ev.AdminBlocked = false;
+        }
         else if (vm.Intent == "draft" && ev.Status != EventStatus.Published) ev.Status = EventStatus.Draft;
 
         for (int i = 0; i < vm.Tiers.Count; i++)
@@ -102,7 +110,7 @@ public class EventManagementService(GiseDbContext db, IClock clock, AuditService
             if (t.Id is > 0)
             {
                 var tier = ev.Tiers.First(x => x.Id == t.Id);
-                tier.Name = t.Name.Trim(); tier.Description = t.Description?.Trim(); tier.Price = t.Price!.Value; tier.SortOrder = i;
+                tier.Name = t.Name.Trim(); tier.Description = t.Description?.Trim() ?? tier.Description; tier.Price = t.Price!.Value; tier.SortOrder = i;
             }
             else
             {
@@ -125,20 +133,21 @@ public class EventManagementService(GiseDbContext db, IClock clock, AuditService
 
         audit.Log(me!.Id, me.FullName, "event.update", $"#{ev.Id} {ev.Title}");
         await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        await transaction.CommitAsync(ct);
         return ev;
     }
 
     /// <summary>Deletes an event that has no sold or held tickets. Events with sales can only be unpublished.</summary>
     public async Task DeleteAsync(int actorId, bool isAdmin, int id, CancellationToken ct = default)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.LockEventAsync(id, ct);
         var ev = await db.Events.Include(e => e.Tiers).FirstOrDefaultAsync(e => e.Id == id, ct) ?? throw new DomainException("Etkinlik bulunamadı.", 404);
         if (!isAdmin && ev.OrganizerId != actorId) throw new DomainException("Bu etkinlik sana ait değil.", 403);
         if (ev.Tiers.Any(t => t.Sold > 0) || await db.Orders.AnyAsync(o => o.EventId == id && (o.Status == OrderStatus.Confirmed || o.Status == OrderStatus.Pending), ct))
             throw new DomainException("Bu etkinlik için satılmış bilet var; silmek yerine yayından kaldırabilirsin.", 409);
 
         var me = await db.Users.FindAsync([actorId], ct);
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
         // Cancelled / expired orders are only history; remove them together with the event.
         await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM OrderItems WHERE OrderId IN (SELECT Id FROM Orders WHERE EventId = {id})", ct);
         await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM Orders WHERE EventId = {id}", ct);
@@ -152,6 +161,7 @@ public class EventManagementService(GiseDbContext db, IClock clock, AuditService
 
     public static EventFormVm ToForm(Event e) => new()
     {
+        Latitude = e.Latitude?.ToString(System.Globalization.CultureInfo.InvariantCulture), Longitude = e.Longitude?.ToString(System.Globalization.CultureInfo.InvariantCulture),
         Id = e.Id, Title = e.Title, Category = e.Category, AgeLimit = e.AgeLimit, Description = e.Description, Tags = e.Tags,
         Artist = e.Artist, RefundWindowHours = e.RefundWindowHours,
         Date = DateOnly.FromDateTime(e.StartsAt), Time = TimeOnly.FromDateTime(e.StartsAt), Doors = TimeOnly.FromDateTime(e.DoorsAt),
@@ -162,6 +172,8 @@ public class EventManagementService(GiseDbContext db, IClock clock, AuditService
     private static void Apply(Event ev, EventFormVm vm)
     {
         var start = vm.Date!.Value.ToDateTime(vm.Time!.Value);
+        ev.Latitude = EventFormVm.Coordinate(vm.Latitude, 90);
+        ev.Longitude = EventFormVm.Coordinate(vm.Longitude, 180);
         ev.Title = vm.Title.Trim(); ev.Category = vm.Category; ev.AgeLimit = vm.AgeLimit; ev.Description = vm.Description.Trim();
         ev.Artist = string.IsNullOrWhiteSpace(vm.Artist) ? null : vm.Artist.Trim();
         ev.RefundWindowHours = vm.RefundWindowHours;

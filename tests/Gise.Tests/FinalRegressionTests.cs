@@ -296,6 +296,63 @@ public class FinalRegressionTests
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(4), clock.Elapsed.ToString());
     }
 
+    [Fact]
+    public async Task Reports_require_admin_review_after_takedown()
+    {
+        await using var app = new ApiTests.Factory();
+        using var buyer = await SignIn(app, "elifkaya");
+        using var admin = await SignIn(app, "zeynep");
+        using var organizer = await SignIn(app, "sahnekolektif");
+        foreach (var client in new[] { buyer, admin, organizer })
+            client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", await Token(client));
+        var ev = (await buyer.GetFromJsonAsync<EventDto[]>("/api/events"))!.Single(e => e.Title == "Anatolian Rock Revival");
+        var url = $"/api/organizer/events/{ev.Id}/status";
+        Assert.Equal(HttpStatusCode.Redirect, (await buyer.PostAsync($"/etkinlik/{ev.Id}/bildir", null)).StatusCode);
+        Assert.Contains("Bildirildi", await admin.GetStringAsync("/yonetim/etkinlikler"));
+        (await admin.PostAsJsonAsync(url, new { status = "Unpublished" })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Forbidden, (await organizer.PostAsJsonAsync(url, new { status = "Published" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await buyer.GetAsync(ev.Url)).StatusCode);
+        (await admin.PostAsJsonAsync(url, new { status = "Published" })).EnsureSuccessStatusCode();
+        Assert.Contains(ev.Title, await buyer.GetStringAsync(ev.Url));
+    }
+
+    [Theory]
+    [InlineData("/api/events?from=2027-12-01&to=2027-11-01")]
+    [InlineData("/api/events?minPrice=300&maxPrice=200")]
+    [InlineData("/api/events?minPrice=-1")]
+    public async Task Inverted_or_negative_ranges_get_a_client_error(string path)
+    {
+        await using var app = new ApiTests.Factory();
+        using var client = app.CreateClient();
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(path)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Copywriter_accepts_structured_text_and_recovers_from_empty_content(bool valid)
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Gise:Ai:ApiKey"] = "fixture" }).Build();
+        using var client = new HttpClient(new CopyResponse(valid));
+        var service = new CopywriterService(config, new FakeClients(client), NullLogger<CopywriterService>.Instance);
+        var copy = await service.WriteAsync(new CopyRequest("Acoustic Evening", "Rock", "Zorlu PSM", "Beşiktaş", "Duman"), default);
+        Assert.Equal(valid ? "llm" : "template", copy.Source);
+        Assert.NotEmpty(copy.Rules);
+        Assert.NotEmpty(copy.Tags);
+    }
+
+    private sealed class CopyResponse(bool valid) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var text = JsonSerializer.Serialize(new { description = "Akustik bir akşam.\n\nDuman sahnede.", rules = "Kapılar 19.00'da açılır.", tags = "#Rock" });
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new { content = valid ? new[] { new { text } } : [] })
+            });
+        }
+    }
+
     private sealed class FakeClients(HttpClient client) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => client;

@@ -15,5 +15,5 @@ services:
         generateValue: true        # random secret for signing ticket QR codes
       - key: Gise__ShowDemoCodes
         value: "true"              # show sample ticket codes on the check-in page
-      - key: Gise__Ai__ApiKey
-        sync: false                # optional: paste an Anthropic key in the dashboard
+      - key: OPENROUTER_API_KEY
+        sync: false                # Set the secret in the Render dashboard only.

@@ -34,6 +34,10 @@ public class User
 
 public class Event
 {
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
+    public bool AdminBlocked { get; set; }
+    public bool Flagged { get; set; }
     public const int DefaultRefundWindowHours = 48;
 
     public int Id { get; set; }
@@ -137,4 +141,13 @@ public class AuditLog
     [MaxLength(40)] public string Action { get; set; } = "";
     [MaxLength(300)] public string Detail { get; set; } = "";
     public DateTime CreatedAt { get; set; }
+}
+
+public class PlatformSettings
+{
+    public int Id { get; set; } = 1;
+    public string Categories { get; set; } = string.Join(", ", Services.Catalog.Categories);
+    public int? FeaturedEventId { get; set; }
+    public int? TaxPercent { get; set; }
+    public string[] Names() => Categories.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 }

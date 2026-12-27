@@ -11,8 +11,8 @@ const child = spawn('dotnet', ['run', '--project', 'src/Gise.Web', '--no-launch-
   cwd: root, stdio: 'inherit',
   env: {
     ...process.env, PORT: '', ASPNETCORE_ENVIRONMENT: 'Development', DOTNET_ENVIRONMENT: 'Development',
-    ConnectionStrings__Gise: `Data Source=${join(data, 'gise.db')};Default Timeout=30`,
-    Gise__Ai__ApiKey: '', Gise__ShowDemoCodes: 'true',
+    ConnectionStrings__Postgres: process.env.GISE_E2E_POSTGRES || '', ConnectionStrings__Gise: `Data Source=${join(data, 'gise.db')};Default Timeout=30`,
+    OPENROUTER_API_KEY: '', Gise__Ai__ApiKey: '', Gise__ShowDemoCodes: 'true',
   },
 });
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => child.kill(signal));

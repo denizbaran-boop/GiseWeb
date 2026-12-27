@@ -144,5 +144,52 @@ test('TC-17 QR kamera yedeği ve organizatör tarama ekranı', async ({ page }, 
     await page.locator('#code').fill(decoded);
     await page.locator('#checkinForm button[type=submit]').click();
     await expect(page.locator('#ciResult')).toContainText('zaten kullanıldı');
+    await page.goto('/etkinlik/yeni');
+    await page.locator('#Title').fill('Acoustic Evening');
+    await page.locator('#Category').selectOption('Rock');
+    await page.locator('#Artist').fill('Duman');
+    await page.locator('#Venue').fill('Zorlu PSM');
+    await page.locator('#District').fill('Beşiktaş');
+    await page.locator('#Latitude').fill('41,066');
+    await page.locator('#Longitude').fill('29.017');
+    await page.locator('#aiCopy').click();
+    await expect(page.locator('#Description')).not.toHaveValue('');
+    await expect(page.locator('#Tags')).not.toHaveValue('');
+    await page.locator('[data-f=price]').first().fill('300');
+    await page.locator('[data-f=cap]').first().fill('150');
+    await page.locator('[data-intent=publish]').click();
+    await expect(page.locator('a[href*="mlat=41.066"]')).toBeVisible();
+    await page.getByText('Düzenle', {exact:true}).click();
+    await expect(page.locator('#Longitude')).toHaveValue('29.017');
   }
+});
+
+test('Platform ayarları, vitrin ve kategori yönetimi', async ({ page }, info) => {
+  if (info.project.name !== 'Chrome') {
+    await page.goto('/yonetim/platform');
+    await expect(page).toHaveURL(/giris/);
+    return;
+  }
+  await page.setViewportSize({ width: 375, height: 860 });
+  await signIn(page, 'zeynep');
+  await page.goto('/yonetim/platform');
+  const categories = page.locator('#Categories');
+  const original = await categories.inputValue();
+  const id = await page.locator('#FeaturedEventId option').nth(1).getAttribute('value');
+  await categories.fill(original + ', Opera');
+  await page.locator('#FeaturedEventId').selectOption(id);
+  await page.locator('#TaxPercent').fill('15');
+  await page.getByText('Ayarları kaydet').click();
+  await expect(page.locator('#TaxPercent')).toHaveValue('15');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  await page.goto('/');
+  await expect(page.locator('#featured')).toHaveAttribute('href', '/etkinlik/' + id);
+  await expect(page.locator('[data-cat="Opera"]')).toBeVisible();
+  await page.goto('/yonetim/platform');
+  await categories.fill(original);
+  await page.locator('#TaxPercent').fill('');
+  await page.locator('#FeaturedEventId').selectOption('');
+  await page.getByText('Ayarları kaydet').click();
+  await page.goto('/');
+  await expect(page.locator('#featured')).toHaveCount(0);
 });

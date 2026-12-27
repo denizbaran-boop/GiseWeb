@@ -91,6 +91,7 @@
         try {
           const r = await api(`/api/organizer/events/${a.dataset.id}/status`, { method: "POST", body: { status: a.dataset.v } });
           const tr = a.closest("tr"), on = r.status === "Published";
+          if (tr.querySelector("[data-approve]")) { location.reload(); return; }
           tr.querySelector("[data-status-pill]").innerHTML = on ? '<span class="pill ok"><span class="dot"></span>Yayında</span>' : '<span class="pill bad">Kaldırıldı</span>';
           a.outerHTML = on
             ? `<button class="btn btn-ban btn-sm" data-act="setStatus" data-id="${a.dataset.id}" data-v="Unpublished">Yayından Kaldır</button>`

@@ -12,6 +12,9 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+AssistantService.LoadLocalKey(builder);
+if (builder.Environment.IsProduction())
+    builder.WebHost.ConfigureKestrel(k => k.ConfigureHttpsDefaults(h => h.SslProtocols = System.Security.Authentication.SslProtocols.Tls13));
 QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 
 // Hosting platforms such as Render tell the app which port to listen on.
@@ -20,9 +23,12 @@ if (Environment.GetEnvironmentVariable("PORT") is { Length: > 0 } port)
 
 // ---- Data -------------------------------------------------------------------
 var connectionString = builder.Configuration.GetConnectionString("Gise") ?? "Data Source=gise.db";
+var pg = builder.Configuration.GetConnectionString("Postgres");
 var dataDir = Path.GetDirectoryName(Path.GetFullPath(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(connectionString).DataSource))!;
 Directory.CreateDirectory(dataDir);
-builder.Services.AddDbContext<GiseDbContext>(o => o.UseSqlite(connectionString).AddInterceptors(new SqliteBusyTimeout()));
+if (!string.IsNullOrWhiteSpace(pg))
+    builder.Services.AddDbContext<GiseDbContext>(o => o.UseNpgsql(pg));
+else builder.Services.AddDbContext<GiseDbContext>(o => o.UseSqlite(connectionString).AddInterceptors(new SqliteBusyTimeout()));
 if (builder.Environment.IsProduction() && (builder.Configuration["Gise:TicketSecret"]?.Length ?? 0) < 32)
     throw new InvalidOperationException("Set Gise__TicketSecret to a random value of at least 32 characters.");
 
@@ -44,6 +50,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
 });
 
 // ---- Domain services ---------------------------------------------------------
+builder.Services.AddSingleton<ApiMetrics>();
 builder.Services.AddSingleton<IClock, IstanbulClock>();
 builder.Services.AddSingleton<TicketTokenService>();
 builder.Services.AddSingleton<QrService>();
@@ -56,6 +63,10 @@ builder.Services.AddScoped<EventQueryService>();
 builder.Services.AddScoped<EventManagementService>();
 builder.Services.AddScoped<CopywriterService>();
 builder.Services.AddHttpClient();
+builder.Services.AddScoped<AssistantService>();
+builder.Services.AddHttpClient("OpenRouter")
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+    .RedactLoggedHeaders(new[] { "Authorization" });
 builder.Services.AddHostedService<HoldCleanupService>();
 
 // ---- Auth (cookie sessions + role-based access, FR-01) ------------------------
@@ -124,7 +135,7 @@ builder.Services.AddRateLimiter(options =>
         if (context.HttpContext.Request.IsApi())
             await Results.Problem(statusCode: 429, title: "Çok fazla deneme yaptın. Biraz bekleyip tekrar dene.").ExecuteAsync(context.HttpContext);
     };
-    foreach (var (name, limit) in new[] { ("auth", 10), ("hold", 30), ("pay", 20), ("checkin", 120), ("copy", 12) })
+    foreach (var (name, limit) in new[] { ("auth", 10), ("hold", 30), ("pay", 20), ("checkin", 120), ("copy", 12), ("assistant", 15) })
         options.AddPolicy(name, http => RateLimitPartition.GetFixedWindowLimiter(
             http.User.IsSignedIn() ? $"user:{http.User.Id()}" : $"ip:{http.Connection.RemoteIpAddress}",
             _ => new FixedWindowRateLimiterOptions { PermitLimit = limit, Window = TimeSpan.FromMinutes(1) }));
@@ -136,8 +147,12 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<GiseDbContext>();
-    await db.Database.MigrateAsync();
-    await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
+    if (db.Database.IsNpgsql()) await db.Database.EnsureCreatedAsync();
+    else
+    {
+        await db.Database.MigrateAsync();
+        await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
+    }
     await DbSeeder.SeedAsync(db, scope.ServiceProvider.GetRequiredService<IClock>(),
         scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<DemoPaymentOptions>>().Value.TaxRatePercent);
 }
@@ -194,6 +209,21 @@ app.UseWhen(c => c.Request.Path.StartsWithSegments("/css") || c.Request.Path.Sta
     c.Request.Path.StartsWithSegments("/lib"), a => a.UseResponseCompression());
 app.UseStaticFiles();
 app.UseRouting();
+app.Use(async (http, next) =>
+{
+    if (!http.Request.IsApi()) { await next(); return; }
+    var start = System.Diagnostics.Stopwatch.GetTimestamp();
+    var route = (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "unknown";
+    var metrics = http.RequestServices.GetRequiredService<ApiMetrics>();
+    var clock = http.RequestServices.GetRequiredService<IClock>();
+    http.Response.OnCompleted(() =>
+    {
+        metrics.Add(new ApiSample(clock.Now, route, http.Response.StatusCode,
+            (long)System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds));
+        return Task.CompletedTask;
+    });
+    await next();
+});
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();

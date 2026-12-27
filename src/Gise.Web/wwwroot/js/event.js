@@ -6,6 +6,8 @@
     if (document.hidden) return;
     try {
       const data = await api(`/api/organizer/events/${sales.dataset.salesEvent}/analytics`);
+      const capacity = data.zones.reduce((sum, zone) => sum + zone.capacity, 0);
+      $("[data-sales-total]").textContent = `${data.issued} / ${capacity} bilet satıldı · ${tl(data.revenue)} ciro`;
       $("[data-revenue]", sales).textContent = tl(data.revenue);
       $("[data-remaining]", sales).textContent = data.remaining;
       $("[data-checkin]", sales).textContent = `Giriş oranı %${data.checkInPercent} (${data.checkedIn} / ${data.issued})`;
@@ -75,6 +77,15 @@
   async function refreshTiers() {
     try {
       const ev = await api(`/api/events/${eventId}`);
+      if (hold || $("#checkoutBtn").getAttribute("aria-busy") === "true") return;
+      if (ev.tiers.length !== tiers().length || ev.tiers.some(t => {
+        const row = tiers().find(el => +el.dataset.tier === t.id);
+        return !row || +row.dataset.price !== t.price || row.dataset.name !== t.name;
+      })) {
+        showErr("Bilet türleri veya fiyatlar değişti. Güncel bilgiler için sayfayı yenile.");
+        $("#checkoutBtn").disabled = true;
+        return;
+      }
       for (const t of ev.tiers) {
         const row = $(`.tier[data-tier="${t.id}"]`, buy); if (!row) continue;
         row.dataset.available = t.available;

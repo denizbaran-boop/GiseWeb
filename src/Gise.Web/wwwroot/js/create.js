@@ -1,4 +1,4 @@
-/* Yeni Etkinlik: live preview card, dynamic ticket tiers, client validation, "AI ile yaz" (POST /api/organizer/copy). */
+/* Yeni Etkinlik: live preview card, dynamic ticket tiers, client validation, "AI ile Doldur" (POST /api/organizer/copy). */
 (function () {
   const { $, $$, api, card, validateForm, setError, busy, toast } = G;
   const form = $("#cf"); if (!form) return;
@@ -87,22 +87,44 @@
   // FR-07 / NFR-05: AI copy with a visible loading state and graceful failure.
   async function aiCopy(btn) {
     const title = $("#Title");
-    if (val("Title").length < 3) { setError(title, "Önce etkinlik adını yaz (en az 3 karakter)."); title.focus(); return; }
+    const artist = val("Artist"), venue = val("Venue");
+    if (val("Title").length < 3 && !(artist && venue)) {
+      setError(title, "Etkinlik adını veya sanatçı ve mekânı birlikte gir."); title.focus(); return;
+    }
+    const fields = ["Artist", "Venue", "Title", "Category"];
+    const initial = fields.map(val);
     const desc = $("#Description"), before = desc.value, tagsBefore = $("#Tags").value;
     busy(btn, true, "Yazılıyor…");
     const note = $("#aiNote");
     try {
       const r = await api("/api/organizer/copy", {
         method: "POST", timeout: 8000,
-        body: { title: val("Title"), category: val("Category"), venue: val("Venue"), district: val("District"), city: val("City"), artist: val("Artist") }
+        body: artist && venue ? { artist, venue } : { title: val("Title"), category: val("Category"), venue, artist }
       });
+      if (desc.value !== before || fields.some((field, i) => val(field) !== initial[i])) {
+        note.hidden = false;
+        note.textContent = "Formu değiştirdiğin için taslak uygulanmadı. Yeniden deneyebilirsin.";
+        return;
+      }
+      if (r.source !== "llm" && before.trim()) {
+        note.hidden = false;
+        note.textContent = "AI yanıtı alınamadı. Mevcut açıklaman korundu.";
+        return;
+      }
       desc.value = r.description + "\n\n" + r.rules;
-      if (!val("Tags")) $("#Tags").value = r.tags;
+      if (!tagsBefore.trim() && $("#Tags").value === tagsBefore) {
+        const category = "#" + val("Category").replace(/\s/g, "");
+        const tags = r.source === "template" && artist && venue ? r.tags.replace(/^#Konser\b/, category) : r.tags;
+        $("#Tags").value = tags;
+      }
       setError(desc, "");
       note.hidden = false;
-      note.textContent = r.source === "llm" ? "Metin yapay zekâ ile oluşturuldu; yayınlamadan önce gözden geçir." : "Hazır şablon kullanıldı. Metni yayınlamadan önce düzenleyebilirsin.";
+      note.textContent = r.source === "llm" ? "Metin yapay zekâ ile oluşturuldu; yayınlamadan önce gözden geçir." : "AI yanıtı alınamadı. Hazır şablon kullanıldı. Metni yayınlamadan önce düzenleyebilirsin.";
       desc.animate([{ background: "var(--accent-soft)" }, { background: "transparent" }], { duration: 900 });
-      if (before.trim()) toast("Açıklama AI metniyle değiştirildi.", () => { desc.value = before; $("#Tags").value = tagsBefore; });
+      if (before.trim()) toast("Açıklama güncellendi.", () => {
+        if (desc.value === r.description + "\n\n" + r.rules) desc.value = before;
+        if ($("#Tags").value === r.tags) $("#Tags").value = tagsBefore;
+      });
     } catch (err) {
       note.hidden = false;
       note.textContent = "AI şu an yanıt vermiyor; açıklamayı kendin yazabilirsin. (" + err.message + ")";

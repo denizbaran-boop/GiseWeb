@@ -1,0 +1,51 @@
+@model PlatformSettings
+@{
+    var events = (List<Event>)ViewData["Choices"]!;
+    var samples = (ApiSample[])ViewData["Samples"]!;
+    var errors = samples.Count(s => s.Status >= 400);
+    var payments = samples.Where(s => s.Status >= 400 && s.Route.EndsWith("/pay")).ToList();
+}
+<main class="page">
+    <partial name="_AdminHead" />
+    <form asp-action="SavePlatform" method="post" class="platform-form list">
+        <h2 class="title3">Keşfet ve satış ayarları</h2>
+        <div asp-validation-summary="All" class="msg err summary" role="alert"></div>
+        <label class="field"><span class="label">Kategoriler</span>
+            <textarea class="input" rows="3" asp-for="Categories" required maxlength="700"></textarea>
+            <span class="footnote">Virgülle ayır. Mevcut etkinliklerin kategorilerini koru.</span>
+        </label>
+        <div class="two">
+            <label class="field"><span class="label">Vitrin etkinliği</span>
+                <select class="input" asp-for="FeaturedEventId" asp-items="@(new SelectList(events, "Id", "Title"))"><option value="">Vitrin kapalı</option></select>
+            </label>
+            <label class="field"><span class="label">Fiyata dahil demo vergisi (%)</span>
+                <input class="input" asp-for="TaxPercent" min="0" max="100" placeholder="Uygulama varsayılanı">
+            </label>
+        </div>
+        <button class="btn btn-primary" type="submit">Ayarları kaydet</button>
+    </form>
+    <h2 class="title3">API performansı</h2>
+    <p class="footnote">Bu sunucudaki son @samples.Length istek · En fazla 500 kayıt · Yeniden başlatıldığında sıfırlanır.</p>
+    <div class="stats">
+        <div class="stat">Ortalama süre<b>@(samples.Length == 0 ? "—" : $"{samples.Average(x => x.Milliseconds):N0} ms")</b></div>
+        <div class="stat">Hata oranı (4xx / 5xx)<b>@(samples.Length == 0 ? "—" : $"{(double)errors / samples.Length:P1}")</b></div>
+        <div class="stat">Başarısız ödeme<b>@payments.Count</b></div>
+    </div>
+    @foreach (var group in new[] { ("Başarısız ödemeler", payments), ("Son API istekleri", samples.Take(50).ToList()) })
+    {
+        <h3 class="headline">@group.Item1</h3>
+        @if (group.Item2.Count == 0) { <p class="footnote">Kayıt yok.</p> }
+        else
+        {
+            <div class="table-scroll" tabindex="0" role="region" aria-label="@group.Item1">
+                <table class="table"><thead><tr><th>Saat</th><th>İstek</th><th>HTTP</th><th>Süre</th></tr></thead>
+                <tbody>
+                @foreach (var s in group.Item2)
+                {
+                    <tr><td>@s.At.ToString("dd.MM HH:mm:ss")</td><td>@s.Route</td><td><span class="pill @(s.Status >= 400 ? "bad" : "ok")">@s.Status</span></td><td>@s.Milliseconds ms</td></tr>
+                }
+                </tbody></table>
+            </div>
+        }
+    }
+</main>

@@ -63,12 +63,16 @@
     </footer>
 
     <div id="layer"></div>
-    <div id="ai-root"></div>
+    <div id="ai-root" data-owner="@(signedIn ? User.Id().ToString() : "guest")"></div>
     @if (TempData["Toast"] is string toast)
     {
         <script type="application/json" id="flash">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(toast))</script>
     }
     <script defer src="~/js/core.js" asp-append-version="true"></script>
+    @if (ViewData["Page"] as string is "profile" or "order")
+    {
+        <script defer src="~/js/pass.js" asp-append-version="true"></script>
+    }
     @await RenderSectionAsync("Scripts", required: false)
     <script defer src="~/js/assistant.js" asp-append-version="true"></script>
 </body>
