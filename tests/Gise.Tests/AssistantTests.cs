@@ -78,27 +78,45 @@ public class AssistantTests
     }
 
     [Fact]
-    public async Task Organizer_accepts_fenced_json_and_sends_only_artist_and_venue()
+    public async Task Organizer_uses_all_event_context_and_returns_editable_copy()
     {
         using var provider = new Provider("""
             ```json
-            {"description":"Mor ve Ötesi Zorlu PSM sahnesinde.","rules":"QR kodunu hazırla.","tags":"#Konser"}
+            {"intro":"Mor ve Ötesi Zorlu PSM sahnesinde.","atmosphere":"Gitarların sesine eşlik et.","category":"Konser","age":"+16","rules":"camera","tags":"#Rock"}
             ```
             """);
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["OPENROUTER_API_KEY"] = "fixture" }).Build();
         var service = new CopywriterService(config, provider, Microsoft.Extensions.Logging.Abstractions.NullLogger<CopywriterService>.Instance);
-        var result = await service.WriteAsync(new CopyRequest("unused", "Konser", "Zorlu PSM", "Beşiktaş", "Mor ve Ötesi"), default);
+        var result = await service.WriteAsync(new CopyRequest("Acoustic Evening", "Rock", "Zorlu PSM", "Beşiktaş", "Mor ve Ötesi"), default);
         Assert.Equal("llm", result.Source);
-        Assert.Equal("#Konser", result.Tags);
+        Assert.Equal("Rock", result.Category);
+        Assert.Equal("+16", result.AgeSuggestion);
+        Assert.Contains("#Akustik", result.Tags);
+        Assert.Contains("#CanlıMüzik", result.Tags);
+        Assert.Contains("Acoustic Evening", result.Description);
+        Assert.Contains("Fotoğraf", result.Rules);
+        Assert.Equal(2, result.Description.Split("\n\n").Length);
         using var body = JsonDocument.Parse(provider.Payload!);
         var root = body.RootElement;
         Assert.Equal(300, root.GetProperty("max_tokens").GetInt32());
         Assert.Equal(0.3, root.GetProperty("temperature").GetDouble());
         Assert.Equal("json_object", root.GetProperty("response_format").GetProperty("type").GetString());
         using var details = JsonDocument.Parse(root.GetProperty("messages")[1].GetProperty("content").GetString()!);
-        Assert.Equal(2, details.RootElement.EnumerateObject().Count());
+        Assert.Equal("Rock", details.RootElement.GetProperty("category").GetString());
+        Assert.Equal("Acoustic Evening", details.RootElement.GetProperty("title").GetString());
         Assert.Equal("Mor ve Ötesi", details.RootElement.GetProperty("artist").GetString());
         Assert.Equal("Zorlu PSM", details.RootElement.GetProperty("venue").GetString());
+    }
+
+    [Theory]
+    [InlineData("bana gore oner")]
+    [InlineData("Zevkime göre bir etkinlik önerir misin?")]
+    [InlineData("Recommend something for me")]
+    public async Task Personal_requests_keep_profile_data_local(string message)
+    {
+        using var provider = new Provider("ignored");
+        Assert.Equal("personal", (await Service(provider).AskAsync(new() { Message = message }, Events, default))?.Intent);
+        Assert.Null(provider.Payload);
     }
 
     [Fact]

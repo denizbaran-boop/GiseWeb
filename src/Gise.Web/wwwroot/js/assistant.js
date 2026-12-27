@@ -83,6 +83,27 @@
 
   function reply(text, plan) {
     const lang = plan?.language || detectLang(text), tr = lang === "tr", q = aiTokens(text), ctx = S.ctx;
+    // When the chat endpoint is unavailable, reuse the signed-in home page's own results.
+    if (!plan && /^(bana g[öo]re [öo]ner|bana [öo]ner|recommend something for me)[!?.]*$/i.test(text.trim())) {
+      const picks = Array.from(document.querySelectorAll("#recommendations a[href^='/etkinlik/']"))
+        .map(a => Number(a.pathname.split("/").pop())).filter(id => ev(id)?.left > 0);
+      const ids = picks.length ? picks : EVENTS.filter(e => e.left > 0).map(e => e.id);
+      plan = { intent: picks.length ? "personal" : "explore", ids: ids.slice(0, 3) };
+    }
+    if (plan?.intent === "personal" || plan?.intent === "explore") {
+      ctx.lastIds = plan.ids.filter(id => ev(id)?.left > 0);
+      ctx.focusId = ctx.lastIds.length === 1 ? ctx.lastIds[0] : null;
+      if (!ctx.lastIds.length) return answer("none", lang);
+      if (plan.intent === "personal") {
+        const topics = plan.reasons?.map(esc).join(", ");
+        const intro = tr ? "İlgi alanların ve bilet geçmişinle eşleşen etkinlikler" : "Matches for your interests and booking history";
+        return { lang, ids: ctx.lastIds, html: intro + (topics ? " · " + topics : "") };
+      }
+      return { lang, ids: ctx.lastIds,
+        html: tr ? "Henüz kişisel bir eşleşme bulamadım. Yaklaşan etkinliklerden seçtim. Hangi türleri seversin?" :
+          "No personal matches yet. Here are upcoming events. What do you like?",
+        chips: tr ? ["Konserleri göster", "Tiyatro öner", "Komedi öner"] : ["Show concerts", "Show theatre", "Show comedy"] };
+    }
     const position = ordinal(q);
     if (position >= 0 && plan?.intent !== "scope" && plan?.intent !== "private") {
       const selected = ev(ctx.lastIds[position]);
@@ -213,7 +234,7 @@
     if (m.chips) h += `<div class="ai-row">${m.chips.map(c => `<button type="button" class="sugg" data-ai="aiChip" data-v="${esc(c)}">${esc(c)}</button>`).join("")}</div>`;
     return h;
   }
-  const welcome = () => ({ who: "ai", lang: "tr", html: "Merhaba! Ben Gişe Asistan. Etkinlik bulmana yardım ederim; Türkçe ya da İngilizce yazabilirsin.", chips: ["Yakınımdaki konserler", "Bu hafta sonu ne var?", "Comedy or jazz for students?"] });
+  const welcome = () => ({ who: "ai", lang: "tr", html: "Merhaba! Ben Gişe Asistan. Etkinlik bulmana yardım ederim; Türkçe ya da İngilizce yazabilirsin.", chips: ["Bana göre öner", "Yakınımdaki konserler", "Bu hafta sonu ne var?", "Comedy or jazz for students?"] });
 
   function render() {
     const draft = $("#aiIn")?.value || "";

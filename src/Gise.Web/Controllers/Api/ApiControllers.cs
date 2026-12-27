@@ -156,8 +156,14 @@ public class OrganizerApiController(GiseDbContext db, TicketingService ticketing
 {
     /// <summary>FR-07: "AI ile Doldur" in the create-event form.</summary>
     [HttpPost("copy"), EnableRateLimiting("copy")]
-    public async Task<CopyResult> Copy(CopyRequestVm vm, CancellationToken ct) =>
-        await copywriter.WriteAsync(new CopyRequest(vm.Title ?? vm.Artist!, vm.Category, vm.Venue, vm.District, vm.Artist, vm.City), ct);
+    public async Task<ActionResult<CopyResult>> Copy(CopyRequestVm vm, CancellationToken ct)
+    {
+        var categories = (await db.Settings.FindAsync([1], ct) ?? new PlatformSettings()).Names();
+        if (vm.Category is not null && !categories.Contains(vm.Category)) return BadRequest("Geçersiz kategori.");
+        if (vm.AgeLimit is not null && !Catalog.AgeLimits.Contains(vm.AgeLimit)) return BadRequest("Geçersiz yaş sınırı.");
+        return await copywriter.WriteAsync(new CopyRequest(vm.Title ?? vm.Artist!, vm.Category, vm.Venue,
+            vm.District, vm.Artist, vm.City, vm.AgeLimit, categories), ct);
+    }
 
     [HttpPost("events/{id:int}/status")]
     public async Task<IActionResult> SetStatus(int id, [FromBody] StatusChange body, CancellationToken ct)

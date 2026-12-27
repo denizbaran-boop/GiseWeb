@@ -179,3 +179,4 @@ body[data-page="discover"]::before{content:"";z-index:-3;background:linear-gradi
 
 @media screen { .paper-code { display:none; } }
 @media print { [data-pass-id] { display:none; } }
+#acceptAge[hidden] { display: none; }

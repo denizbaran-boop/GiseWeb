@@ -39,6 +39,7 @@ for (const width of [375, 1440, 2560]) {
 test('TC-16 bölge, sürükleyerek rezervasyon bırakma, demo ödeme ve PDF', async ({ page }, info) => {
   const user = { Chrome: 'elifkaya', Edge: 'aysecelik', Firefox: 'selinozturk', WebKit: 'defney' }[info.project.name];
   await signIn(page, user);
+  if (user === 'elifkaya') await checkPersonalPicks(page);
   test.setTimeout(120_000);
   for (const width of [375, 1440, 2560]) {
     await test.step(`${width}px`, async () => {
@@ -94,6 +95,7 @@ test('TC-17 QR kamera yedeği ve organizatör tarama ekranı', async ({ page }, 
   // Force the same decoder branch used by browsers without BarcodeDetector.
   await page.addInitScript(() => { Object.defineProperty(window, 'BarcodeDetector', { value: undefined, configurable: true }); });
   await signIn(page, 'sahnekolektif');
+  await checkSuggestions(page);
   await page.goto('/giris-kontrol');
   for (const width of [375, 1440, 2560]) {
     await page.setViewportSize({ width, height: 900 });
@@ -193,3 +195,44 @@ test('Platform ayarları, vitrin ve kategori yönetimi', async ({ page }, info) 
   await page.goto('/');
   await expect(page.locator('#featured')).toHaveCount(0);
 });
+
+async function checkSuggestions(page) {
+  await page.goto('/etkinlik/yeni');
+  await page.fill('#Title', 'Acoustic Evening');
+  const requests = [];
+  await page.route('**/api/organizer/copy', route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({json: {source:'llm', category:'Rock', ageSuggestion:'+16',
+      description:'Acoustic Evening\n\nAkustik konser', tags:'#Rock #Akustik', rules:'Giriş koşulları'}});
+  });
+  await page.click('#aiCopy');
+  await expect(page.locator('#Category')).toHaveValue('Rock');
+  await expect(page.locator('#AgeLimit')).toHaveValue('Herkes');
+  await page.click('#acceptAge');
+  await expect(page.locator('#AgeLimit')).toHaveValue('+16');
+  await page.selectOption('#Category','Tiyatro');
+  await page.fill('#Tags','#Sahne');
+  await page.click('#aiCopy');
+  await expect(page.locator('#aiCopy')).toBeEnabled();
+  expect(requests[1]).toMatchObject({category:'Tiyatro', ageLimit:'+16'});
+  await expect(page.locator('#Category')).toHaveValue('Tiyatro');
+  await expect(page.locator('#Tags')).toHaveValue('#Sahne');
+  await page.unroute('**/api/organizer/copy');
+}
+
+async function checkPersonalPicks(page) {
+  async function ask(page, message) {
+    await page.fill('#aiIn', message);
+    await page.press('#aiIn','Enter');
+    await expect(page.locator('#aiIn')).toBeEnabled();
+    return page.locator('#aiBody .b-ai').last();
+  }
+  const picks = await page.locator('#recommendations a[href^="/etkinlik/"]').evaluateAll(items => items.slice(0,3).map(a => a.href));
+  expect(picks.length).toBeGreaterThan(0);
+  await page.click('[data-ai=aiOpen]');
+  await expect(await ask(page, 'Bana göre öner')).toContainText('bilet geçmişinle');
+  expect(await page.locator('.opt').evaluateAll(items => items.map(a => a.href))).toEqual(picks);
+  const first = await page.locator('.opt-title').first().textContent();
+  await expect(await ask(page, 'İlki nerede?')).toContainText(first);
+  await page.click('[data-ai=aiClose]');
+}

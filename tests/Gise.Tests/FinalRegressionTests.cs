@@ -345,7 +345,7 @@ public class FinalRegressionTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            var text = JsonSerializer.Serialize(new { description = "Akustik bir akşam.\n\nDuman sahnede.", rules = "Kapılar 19.00'da açılır.", tags = "#Rock" });
+            var text = JsonSerializer.Serialize(new { intro = "Akustik bir akşam.", atmosphere = "Duman sahnede.", rules = "camera", tags = "#Rock" });
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = JsonContent.Create(new { content = valid ? new[] { new { text } } : [] })

@@ -41,9 +41,10 @@
                     <div class="field">
                         <div class="label-row"><label asp-for="Description">Açıklama</label>
                             <button type="button" class="btn btn-tinted btn-sm ai-write" data-act="aiCopy" id="aiCopy">@Ui.Icon("sparkle", "i-sm", 2)<span>AI ile Doldur</span></button></div>
-                        <textarea class="input" asp-for="Description" placeholder="Katılımcılar neyle karşılaşacak? Program, süre, dahil olanlar…" rows="6"></textarea>
+                        <textarea class="input" asp-for="Description" placeholder="Katılımcılar neyle karşılaşacak? Program, süre, dahil olanlar…" rows="10"></textarea>
                         <span asp-validation-for="Description" class="field-error"></span>
                         <p class="caption">Sanatçı ve mekânı ya da etkinlik adını gir. Taslağı yayınlamadan önce düzenleyebilirsin.</p>
+                        <button type="button" class="btn btn-gray btn-sm" id="acceptAge" hidden></button>
                         <p class="caption" id="aiNote" role="status" hidden></p>
                     </div>
                     <div class="field"><label asp-for="Tags">Etiketler</label><input class="input" asp-for="Tags" placeholder="#Caz #CanlıMüzik"><span asp-validation-for="Tags" class="field-error"></span></div>

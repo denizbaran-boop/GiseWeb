@@ -10,6 +10,10 @@ public static class Catalog
     public static readonly string[] Categories = ["Konser", "Tiyatro", "Komedi", "Klasik", "Festival", "Spor", "Atölye", "Konferans", "Aile", "Rock"];
     public static readonly string[] AgeLimits = ["Herkes", "+7", "+12", "+16", "+18"];
     public static readonly string[] Interests = [.. Categories, "CanlıMüzik", "Akustik", "Caz", "Pop", "Elektronik", "StandUp", "AçıkHava", "Teknoloji", "Çocuk"];
+    public static string Topic(string tag) => Text.Fold(tag) switch
+    {
+        "acoustic" => "akustik", "livemusic" => "canlimuzik", "jazz" => "caz", var other => other
+    };
     public const int CoverPresets = 12;
 }
 
@@ -22,6 +26,8 @@ public record EventDto(
     int Id, string Title, string Category, string Venue, string District, string City, string Organizer, string AgeLimit,
     DateTime StartsAt, string Date, string Time, string Doors, string ShortDate, string LongDate, string DayNum, string Month,
     int PriceFrom, int Left, int Capacity, string Cover, string Url, string Description, string? Tags, IReadOnlyList<TierDto> Tiers);
+
+public record Discovery(List<Event> Matches, List<Event> Alternatives, string[] Reasons);
 
 public class EventQueryService(GiseDbContext db, IClock clock)
 {
@@ -65,7 +71,10 @@ public class EventQueryService(GiseDbContext db, IClock clock)
         db.Events.Where(e => e.Status == EventStatus.Published && e.StartsAt > clock.Now)
             .Select(e => e.City).Distinct().OrderBy(city => city).ToListAsync(ct);
 
-    public async Task<List<Event>> RecommendAsync(int userId, List<Event> candidates, CancellationToken ct)
+    public async Task<List<Event>> RecommendAsync(int userId, List<Event> candidates, CancellationToken ct) =>
+        (await DiscoverAsync(userId, candidates, ct)).Matches;
+
+    public async Task<Discovery> DiscoverAsync(int userId, List<Event> candidates, CancellationToken ct)
     {
         var preferences = await db.Users.Where(u => u.Id == userId).Select(u => u.InterestTags).SingleOrDefaultAsync(ct);
         var history = await db.Orders.Where(o => o.UserId == userId && o.Status == OrderStatus.Confirmed &&
@@ -74,16 +83,22 @@ public class EventQueryService(GiseDbContext db, IClock clock)
         var owned = history.Select(e => e.EventId).ToHashSet();
         var selected = Tags(preferences);
         var booked = history.SelectMany(e => Tags(e.Tags)).ToHashSet();
-        return candidates.Where(e => !owned.Contains(e.Id)).Select(e =>
-            {
-                var terms = Tags(e.Tags);
-                return new { Event = e, Score = 2 * terms.Count(selected.Contains) + terms.Count(booked.Contains) };
-            }).Where(e => e.Score > 0).OrderByDescending(e => e.Score).ThenBy(e => e.Event.StartsAt)
-            .Take(12).Select(e => e.Event).ToList();
+        var available = candidates.Where(e => !owned.Contains(e.Id) && Left(e) > 0).OrderBy(e => e.StartsAt).ToList();
+        var ranked = available.Select(e =>
+        {
+            var terms = Tags(e.Tags);
+            var common = terms.Where(t => selected.Contains(t) || booked.Contains(t)).ToArray();
+            return new { Event = e, Common = common, Score = 2 * terms.Count(selected.Contains) + terms.Count(booked.Contains) };
+        }).Where(e => e.Score > 0).OrderByDescending(e => e.Score).Take(12).ToList();
+        var reasons = ranked.Take(3).SelectMany(x => x.Common).Distinct()
+            .Select(t => Catalog.Interests.FirstOrDefault(i => Text.Fold(i) == t))
+            .OfType<string>().Take(3).ToArray();
+        return new(ranked.Select(x => x.Event).ToList(), available.Take(3).ToList(), reasons);
     }
 
     private static HashSet<string> Tags(string? value) =>
-        Text.Fold((value ?? "").Replace("#", " ")).Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+        (value ?? "").Replace("#", " ").Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(Catalog.Topic).ToHashSet();
 
     public static int PriceFrom(Event e) => e.Tiers.Count == 0 ? 0 : e.Tiers.Min(t => t.Price);
     public static int Left(Event e) => e.Tiers.Sum(t => t.Available);

@@ -315,7 +315,8 @@ public class CopyRequestVm : IValidatableObject
         if ((Title?.Trim().Length ?? 0) < 3 && (string.IsNullOrWhiteSpace(Artist) || string.IsNullOrWhiteSpace(Venue)))
             yield return new("Etkinlik adını veya sanatçı ve mekânı birlikte gir.", [nameof(Title)]);
     }
-    [Required] public string Category { get; set; } = "Konser";
+    [StringLength(60)] public string? Category { get; set; }
+    [StringLength(10)] public string? AgeLimit { get; set; }
     [StringLength(80)] public string? Venue { get; set; }
     [StringLength(40)] public string? District { get; set; }
     [StringLength(60)] public string? Artist { get; set; }

@@ -48,3 +48,10 @@ test('OpenRouter selection uses live cards and bounded history, including after 
   expect(requests.at(-1).history).toEqual([]);
   expect(requests.at(-1).lastIds).toEqual([]);
 });
+
+test('Guest recommendations explain the fallback', async ({ page }) => {
+  await page.goto('/');
+  await page.click('[data-ai=aiOpen]');
+  await expect(await ask(page, 'bana gore oner')).toContainText('Yaklaşan etkinliklerden');
+  await expect(page.locator('.opt')).toHaveCount(3);
+});

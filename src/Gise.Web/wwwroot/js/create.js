@@ -85,13 +85,31 @@
   });
 
   // FR-07 / NFR-05: AI copy with a visible loading state and graceful failure.
+  const acceptAge = $("#acceptAge");
+  const selected = new Set($("#Id") || $("#cErr.validation-summary-errors") ? ["Category", "AgeLimit"] : []);
+  for (const id of ["Category", "AgeLimit"]) {
+    $("#" + id).addEventListener("change", () => {
+      selected.add(id);
+      acceptAge.hidden = true;
+    });
+  }
+  for (const id of ["Title", "Venue", "Artist"]) {
+    $("#" + id).addEventListener("input", () => { acceptAge.hidden = true; });
+  }
+  acceptAge.onclick = () => {
+    $("#AgeLimit").value = acceptAge.dataset.age;
+    $("#AgeLimit").dispatchEvent(new Event("change", { bubbles: true }));
+    $("#aiNote").textContent = "Yaş seçimi güncellendi. Yayınlamadan önce giriş koşullarını doğrula.";
+  };
+
   async function aiCopy(btn) {
     const title = $("#Title");
     const artist = val("Artist"), venue = val("Venue");
     if (val("Title").length < 3 && !(artist && venue)) {
       setError(title, "Etkinlik adını veya sanatçı ve mekânı birlikte gir."); title.focus(); return;
     }
-    const fields = ["Artist", "Venue", "Title", "Category"];
+    acceptAge.hidden = true;
+    const fields = ["Artist", "Venue", "Title", "Category", "AgeLimit", "Tags"];
     const initial = fields.map(val);
     const desc = $("#Description"), before = desc.value, tagsBefore = $("#Tags").value;
     busy(btn, true, "Yazılıyor…");
@@ -99,7 +117,9 @@
     try {
       const r = await api("/api/organizer/copy", {
         method: "POST", timeout: 8000,
-        body: artist && venue ? { artist, venue } : { title: val("Title"), category: val("Category"), venue, artist }
+        body: { title: val("Title") || null, artist, venue,
+          category: selected.has("Category") ? val("Category") : null,
+          ageLimit: selected.has("AgeLimit") ? val("AgeLimit") : null }
       });
       if (desc.value !== before || fields.some((field, i) => val(field) !== initial[i])) {
         note.hidden = false;
@@ -111,19 +131,35 @@
         note.textContent = "AI yanıtı alınamadı. Mevcut açıklaman korundu.";
         return;
       }
-      desc.value = r.description + "\n\n" + r.rules;
-      if (!tagsBefore.trim() && $("#Tags").value === tagsBefore) {
-        const category = "#" + val("Category").replace(/\s/g, "");
-        const tags = r.source === "template" && artist && venue ? r.tags.replace(/^#Konser\b/, category) : r.tags;
-        $("#Tags").value = tags;
+      const copy = r.description + "\n\n" + r.rules;
+      desc.value = copy;
+      if (!tagsBefore.trim() || tagsBefore === $("#Tags").dataset.generated) {
+        $("#Tags").value = $("#Tags").dataset.generated = r.tags;
+      }
+      const previousCategory = val("Category");
+      if (!selected.has("Category") && r.category && Array.from($("#Category").options).some(o => o.value === r.category)) {
+        $("#Category").value = r.category;
+        preview();
+      }
+      if (!selected.has("AgeLimit") && r.ageSuggestion && r.ageSuggestion !== val("AgeLimit")) {
+        acceptAge.dataset.age = r.ageSuggestion;
+        acceptAge.textContent = "Önerilen yaş sınırını uygula (" + r.ageSuggestion + ")";
+        acceptAge.hidden = false;
       }
       setError(desc, "");
       note.hidden = false;
-      note.textContent = r.source === "llm" ? "Metin yapay zekâ ile oluşturuldu; yayınlamadan önce gözden geçir." : "AI yanıtı alınamadı. Hazır şablon kullanıldı. Metni yayınlamadan önce düzenleyebilirsin.";
+      note.textContent = (r.source === "llm" ? "AI taslağı hazır. " : "AI yanıtı alınamadı. Yerel şablon kullanıldı. ") +
+        (r.category ? "Kategori: " + r.category + ". " : "Kategoriyi seç. ") +
+        (r.ageSuggestion && !selected.has("AgeLimit") ? "Yaş önerisi: " + r.ageSuggestion + ". " : "") +
+        "Yaş sınırını ve giriş koşullarını mekânla doğrula. Tüm alanları düzenleyebilirsin.";
       desc.animate([{ background: "var(--accent-soft)" }, { background: "transparent" }], { duration: 900 });
       if (before.trim()) toast("Açıklama güncellendi.", () => {
-        if (desc.value === r.description + "\n\n" + r.rules) desc.value = before;
-        if ($("#Tags").value === r.tags) $("#Tags").value = tagsBefore;
+        if (desc.value !== copy) return;
+        desc.value = before;
+        if ($("#Tags").value === r.tags) $("#Tags").value = $("#Tags").dataset.generated = tagsBefore;
+        if (!selected.has("Category")) $("#Category").value = previousCategory;
+        acceptAge.hidden = true;
+        preview();
       });
     } catch (err) {
       note.hidden = false;
